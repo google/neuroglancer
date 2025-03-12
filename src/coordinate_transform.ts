@@ -1284,11 +1284,25 @@ export class WatchableCoordinateSpaceTransform
       return;
     }
     // Handle singleton dimensions.
+    const reservedInputNames = new Set([
+      ...newInputNames,
+      ...specInputOrOutputSpace.names.slice(specSourceRank),
+    ]);
     for (let newDim = defaultSourceRank; newDim < newRank; ++newDim) {
       const specDim = newDim - defaultSourceRank + specSourceRank;
       newInputScales[newDim] = specInputOrOutputSpace.scales[specDim];
       newInputUnits[newDim] = specInputOrOutputSpace.units[specDim];
-      newInputNames[newDim] = `${newDim}`;
+      let name = specInputOrOutputSpace.names[specDim];
+      if (newInputNames.includes(name)) {
+        const baseName = `singleton${newDim}`;
+        name = baseName;
+        let suffix = 1;
+        while (reservedInputNames.has(name)) {
+          name = `${baseName}_${suffix++}`;
+        }
+        reservedInputNames.add(name);
+      }
+      newInputNames[newDim] = name;
     }
 
     const newTransform = new Float64Array((newRank + 1) ** 2);
