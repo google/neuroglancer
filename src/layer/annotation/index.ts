@@ -784,6 +784,7 @@ export class AnnotationUserLayer extends Base {
       new DependentViewWidget(
         hasChunkedSource,
         (hasChunkedSource, parent, refCounted) => {
+          tab.setSectionHidden(SPACING_SECTION_JSON_KEY, !hasChunkedSource);
           if (!hasChunkedSource) return;
           {
             const renderScaleWidget = refCounted.registerDisposer(
