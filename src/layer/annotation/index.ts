@@ -120,6 +120,8 @@ const ANNOTATION_LIST_DESCRIPTIONS_VISIBLE_KEY =
   "annotationListDescriptionsVisible";
 const ANNOTATION_LIST_SORT_KEY = "annotationListSort";
 const ANNOTATION_LIST_QUERY_KEY = "annotationListQuery";
+const ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY =
+  "annotationListExpandedProperties";
 const ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY =
   "annotationListHideDerivedProperties";
 const ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY =
@@ -583,6 +585,12 @@ export class AnnotationUserLayer extends Base {
     this.annotationListShowUnavailableOptions.restoreState(
       specification[ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY],
     );
+    this.annotationListExpandedProperties.value =
+      verifyOptionalObjectProperty(
+        specification,
+        ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY,
+        verifyStringArray,
+      ) ?? [];
     const sortJson = verifyOptionalObjectProperty(
       specification,
       ANNOTATION_LIST_SORT_KEY,
@@ -899,6 +907,10 @@ export class AnnotationUserLayer extends Base {
       this.annotationListHideDerivedProperties.toJSON();
     x[ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY] =
       this.annotationListShowUnavailableOptions.toJSON();
+    const expandedProperties = this.annotationListExpandedProperties.value;
+    if (expandedProperties.length > 0) {
+      x[ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY] = expandedProperties;
+    }
     const sortState = this.annotationListSortState.value;
     if (sortState !== null) {
       x[ANNOTATION_LIST_SORT_KEY] = sortState;
