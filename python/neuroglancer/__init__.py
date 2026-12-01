@@ -14,6 +14,8 @@
 
 # ruff: noqa: I001
 
+import logging
+
 from . import (
     segment_colors,  # noqa: F401
     server,  # noqa: F401
@@ -121,3 +123,5 @@ from .viewer_state import (
     LayerGroupViewer,  # noqa: F401
     ViewerState,  # noqa: F401
 )
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
