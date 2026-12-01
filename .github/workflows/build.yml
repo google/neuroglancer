@@ -170,7 +170,24 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
       - name: Run python tests (include browser tests)
         run: uvx nox -s test_xvfb -- --browser firefox
-        if: ${{ runner.os == 'Linux' }}
+        if: ${{ runner.os == 'Linux' && matrix.python-version != '3.13' }}
+      - name: Diagnose Python browser test failures
+        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.13' }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          args=(--browser firefox --debug-webdriver --force-reruns=0
+                --timeout-method=signal --tb=long -x
+                -o "cache_dir=$RUNNER_TEMP/pytest-browser-diagnostics")
+          status=0
+          uvx nox -s test_xvfb -- "${args[@]}" --cache-clear || status=$?
+          if [[ $status != 0 ]]; then
+            echo "::group::Retry the failed test in a fresh Firefox session"
+            uvx nox -s test_xvfb -- "${args[@]}" --last-failed --last-failed-no-failures=none ||
+              echo "Diagnostic retry exited with status $?"
+            echo "::endgroup::"
+          fi
+          exit "$status"
       # Verify that editable install works
       - name: Test in editable form
         run: uvx nox -s test_editable

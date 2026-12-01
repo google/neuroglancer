@@ -85,6 +85,7 @@ class WebdriverBase:
 
     def _init_firefox(self):
         import selenium.webdriver
+        from selenium.webdriver.firefox.service import Service
 
         options = selenium.webdriver.FirefoxOptions()
         if self.headless:
@@ -95,6 +96,9 @@ class WebdriverBase:
         options.enable_bidi = True
         self.driver = selenium.webdriver.Firefox(
             options=options,
+            service=Service(service_args=["--log", "debug"], log_output=2)
+            if self.debug
+            else None,
         )
 
     def _init_driver(self):
