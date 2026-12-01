@@ -72,6 +72,7 @@ jobs:
         if: ${{ runner.os != 'macOS' }}
         env:
           NEUROGLANCER_TRACE_SOURCE_TAB_REGISTRATION: ${{ runner.os == 'Windows' && '1' || '0' }}
+          NEUROGLANCER_TRACE_OCDBT_SOCKET_ERRORS: ${{ runner.os == 'Windows' && '1' || '0' }}
       - name: Run JavaScript tests (excluding WebGL)
         run: npm test -- --project node
         if: ${{ runner.os == 'macOS' }}

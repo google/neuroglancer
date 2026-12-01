@@ -99,7 +99,13 @@ export default defineWorkspace([
         test: {
           name: `kvstore/${name}`,
           include: [`tests/kvstore/${name}.spec.ts`],
-          setupFiles: ["#src/kvstore/enabled_frontend_modules.js"],
+          setupFiles: [
+            "#src/kvstore/enabled_frontend_modules.js",
+            ...(name === "ocdbt" &&
+            process.env.NEUROGLANCER_TRACE_OCDBT_SOCKET_ERRORS === "1"
+              ? ["./build_tools/vitest/trace_ocdbt_socket_errors.ts"]
+              : []),
+          ],
           hookTimeout,
           benchmark: {
             include: [],
