@@ -594,6 +594,18 @@ export function extendTransformedBoundingBox(
   };
 }
 
+export function getUnusedSingletonDimensionName(
+  dimension: number,
+  reservedNames: ReadonlySet<string>,
+) {
+  const baseName = `singleton${dimension}`;
+  let name = baseName;
+  for (let suffix = 1; reservedNames.has(name); ++suffix) {
+    name = `${baseName}_${suffix}`;
+  }
+  return name;
+}
+
 export function makeSingletonDimTransformedBoundingBox(
   outputRank: number,
   outputDim: number,
@@ -1294,12 +1306,7 @@ export class WatchableCoordinateSpaceTransform
       newInputUnits[newDim] = specInputOrOutputSpace.units[specDim];
       let name = specInputOrOutputSpace.names[specDim];
       if (newInputNames.includes(name)) {
-        const baseName = `singleton${newDim}`;
-        name = baseName;
-        let suffix = 1;
-        while (reservedInputNames.has(name)) {
-          name = `${baseName}_${suffix++}`;
-        }
+        name = getUnusedSingletonDimensionName(newDim, reservedInputNames);
         reservedInputNames.add(name);
       }
       newInputNames[newDim] = name;
