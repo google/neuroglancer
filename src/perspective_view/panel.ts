@@ -48,7 +48,6 @@ import {
 import type { SliceView } from "#src/sliceview/frontend.js";
 import { SliceViewRenderHelper } from "#src/sliceview/frontend.js";
 import type { TrackableBoolean } from "#src/trackable_boolean.js";
-import { TrackableBooleanCheckbox } from "#src/trackable_boolean.js";
 import type {
   TrackableValue,
   WatchableValueInterface,
@@ -91,7 +90,6 @@ export interface PerspectiveViewerState extends RenderedDataViewerState {
   showSliceViews: TrackableBoolean;
   showScaleBar: TrackableBoolean;
   scaleBarOptions: TrackableValue<ScaleBarOptions>;
-  showSliceViewsCheckbox?: boolean;
   crossSectionBackgroundColor: TrackableRGB;
   perspectiveViewBackgroundColor: TrackableRGB;
   hideCrossSectionBackground3D: TrackableBoolean;
@@ -112,12 +110,15 @@ enum TransparentRenderingState {
 }
 
 export const glsl_perspectivePanelEmit = `
-void emit(vec4 color, highp uint pickId) {
+void emit(vec4 color, highp float depth, highp uint pickId) {
   out_color = color;
-  float zValue = 1.0 - gl_FragCoord.z;
+  float zValue = 1.0 - depth;
   out_z = vec4(zValue, zValue, zValue, 1.0);
   float pickIdFloat = float(pickId);
   out_pickId = vec4(pickIdFloat, pickIdFloat, pickIdFloat, 1.0);
+}
+void emit(vec4 color, highp uint pickId) {
+  emit(color, gl_FragCoord.z, pickId);
 }
 `;
 
@@ -142,10 +143,13 @@ void emitAccumAndRevealage(vec4 accum, float revealage, highp uint pickId) {
   v4f_fragData0 = vec4(accum.rgb, revealage);
   v4f_fragData1 = vec4(accum.a, 0.0, 0.0, 0.0);
 }
-void emit(vec4 color, highp uint pickId) {
-  float weight = computeOITWeight(color.a, gl_FragCoord.z);
+void emit(vec4 color, highp float depth, highp uint pickId) {
+  float weight = computeOITWeight(color.a, depth);
   vec4 accum = color * weight;
   emitAccumAndRevealage(accum, color.a, pickId);
+}
+void emit(vec4 color, highp uint pickId) {
+  emit(color, gl_FragCoord.z, pickId);
 }
 `,
 ];
@@ -544,19 +548,6 @@ export class PerspectivePanel extends RenderedDataPanel {
       },
     );
 
-    if (viewer.showSliceViewsCheckbox) {
-      const showSliceViewsCheckbox = this.registerDisposer(
-        new TrackableBooleanCheckbox(viewer.showSliceViews),
-      );
-      showSliceViewsCheckbox.element.className =
-        "perspective-panel-show-slice-views neuroglancer-noselect";
-      const showSliceViewsLabel = document.createElement("label");
-      showSliceViewsLabel.className =
-        "perspective-panel-show-slice-views neuroglancer-noselect";
-      showSliceViewsLabel.appendChild(document.createTextNode("Sections"));
-      showSliceViewsLabel.appendChild(showSliceViewsCheckbox.element);
-      this.element.appendChild(showSliceViewsLabel);
-    }
     this.registerDisposer(
       viewer.orthographicProjection.changed.add(() => {
         this.projectionParameters.update();

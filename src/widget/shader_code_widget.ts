@@ -19,17 +19,17 @@ import svgCode from "ikonate/icons/code-alt.svg?raw";
 import "codemirror/addon/lint/lint.js";
 import "#src/widget/shader_code_widget.css";
 import "codemirror/lib/codemirror.css";
+import "codemirror/theme/material-darker.css";
 import "codemirror/addon/lint/lint.css";
 
 import { debounce } from "lodash-es";
 import type { UserLayer } from "#src/layer/index.js";
-import type { Overlay } from "#src/overlay.js";
+import type { VertexAttributeWidget } from "#src/layer/single_mesh/index.js";
 import glslCodeMirror from "#src/third_party/codemirror-glsl.js";
-import {
-  ElementVisibilityFromTrackableBoolean,
-  type TrackableBoolean,
-} from "#src/trackable_boolean.js";
+import type { TrackableBoolean } from "#src/trackable_boolean.js";
+import { ElementVisibilityFromTrackableBoolean } from "#src/trackable_boolean.js";
 import type { WatchableValue } from "#src/trackable_value.js";
+import { ShaderCodeEditorDialog } from "#src/ui/shader_code_dialog.js";
 import { RefCounted } from "#src/util/disposable.js";
 import { removeFromParent } from "#src/util/dom.js";
 import type { WatchableShaderError } from "#src/webgl/dynamic_shader.js";
@@ -54,10 +54,14 @@ glslCodeMirror(CodeMirror);
  */
 const SHADER_UPDATE_DELAY = 500;
 
+type UserLayerWithCodeEditor = UserLayer & {
+  codeVisible: TrackableBoolean;
+};
+
 interface ShaderCodeState {
   shaderError: WatchableShaderError;
   shaderControlState?: ShaderControlState;
-  fragmentMain: WatchableValue<string>;
+  fragment: WatchableValue<string>;
   sourceStringNumber?: number;
 }
 
@@ -70,7 +74,7 @@ export class ShaderCodeWidget extends RefCounted {
   private debouncedValueUpdater = debounce(() => {
     this.changingValue = true;
     try {
-      this.state.fragmentMain.value = this.textEditor.getValue();
+      this.state.fragment.value = this.textEditor.getValue();
     } finally {
       this.changingValue = false;
     }
@@ -79,18 +83,20 @@ export class ShaderCodeWidget extends RefCounted {
   constructor(public state: ShaderCodeState) {
     super();
     this.textEditor = CodeMirror((_element) => {}, {
-      value: this.state.fragmentMain.value,
+      value: this.state.fragment.value,
       mode: "glsl",
+      theme: "material-darker",
       gutters: ["CodeMirror-lint-markers"],
     });
+    this.element.style.colorScheme = "dark";
     this.textEditor.on("change", () => {
       this.setValidState(undefined);
       this.debouncedValueUpdater();
     });
     this.registerDisposer(
-      this.state.fragmentMain.changed.add(() => {
+      this.state.fragment.changed.add(() => {
         if (!this.changingValue) {
-          this.textEditor.setValue(this.state.fragmentMain.value);
+          this.textEditor.setValue(this.state.fragment.value);
         }
       }),
     );
@@ -202,37 +208,36 @@ export class ShaderCodeWidget extends RefCounted {
   }
 }
 
-type UserLayerWithCodeEditor = UserLayer & { codeVisible: TrackableBoolean };
-type ShaderCodeOverlayConstructor<T extends Overlay> = new (
-  layer: UserLayerWithCodeEditor,
-) => T;
-
-export function makeShaderCodeWidgetTopRow<T extends Overlay>(
-  layer: UserLayerWithCodeEditor,
-  codeWidget: ShaderCodeWidget,
-  ShaderCodeOverlay: ShaderCodeOverlayConstructor<T>,
-  help: {
-    title: string;
-    href: string;
+export function makeShaderCodeWidgetTopRow<
+  Layer extends UserLayerWithCodeEditor,
+>(
+  layer: Layer,
+  codeWidgetElement: HTMLElement,
+  makeShaderCodeWidget: (layer: Layer) => ShaderCodeWidget,
+  shader: {
+    type: string;
+    documentation?: { title: string; href: string };
   },
-  className: string,
+  options: {
+    title?: string;
+    codeVisible?: TrackableBoolean;
+    makeVertexAttributeWidget?: (layer: Layer) => VertexAttributeWidget;
+  } = {},
 ) {
+  const { title = "Shader", codeVisible = layer.codeVisible } = options;
   const spacer = document.createElement("div");
   spacer.style.flex = "1";
 
   const topRow = document.createElement("div");
-  topRow.className = className;
-  topRow.appendChild(document.createTextNode("Shader"));
+  topRow.classList.add("neuroglancer-shader-code-widget-top-row");
+  topRow.appendChild(document.createTextNode(title));
   topRow.appendChild(spacer);
 
   layer.registerDisposer(
-    new ElementVisibilityFromTrackableBoolean(
-      layer.codeVisible,
-      codeWidget.element,
-    ),
+    new ElementVisibilityFromTrackableBoolean(codeVisible, codeWidgetElement),
   );
 
-  const codeVisibilityControl = new CheckboxIcon(layer.codeVisible, {
+  const codeVisibilityControl = new CheckboxIcon(codeVisible, {
     enableTitle: "Show code",
     disableTitle: "Hide code",
     backgroundScheme: "dark",
@@ -244,10 +249,17 @@ export function makeShaderCodeWidgetTopRow<T extends Overlay>(
     makeMaximizeButton({
       title: "Show larger editor view",
       onClick: () => {
-        new ShaderCodeOverlay(layer);
+        new ShaderCodeEditorDialog(
+          layer,
+          makeShaderCodeWidget,
+          `${shader.type} shader editor`,
+          options.makeVertexAttributeWidget,
+        );
       },
     }),
   );
-  topRow.appendChild(makeHelpButton(help));
+  if (shader.documentation !== undefined) {
+    topRow.appendChild(makeHelpButton(shader.documentation));
+  }
   return topRow;
 }
