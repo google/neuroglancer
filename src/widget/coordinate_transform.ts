@@ -34,6 +34,7 @@ import {
   getDefaultInputScale,
   getDimensionNameValidity,
   getInferredOutputScale,
+  getUnusedSingletonDimensionName,
   homogeneousTransformSubmatrix,
   isLocalDimension,
   makeCoordinateSpace,
@@ -701,7 +702,12 @@ export class CoordinateSpaceTransformWidget extends RefCounted {
       const boundingBoxes = newInputSpace.boundingBoxes.map((boundingBox) =>
         extendTransformedBoundingBoxUpToRank(boundingBox, rank, rank + 1),
       );
+      let inputName = "";
       if (!this.addingSourceDimension) {
+        inputName = getUnusedSingletonDimensionName(
+          rank,
+          new Set(newInputSpace.names),
+        );
         boundingBoxes.push(
           makeSingletonDimTransformedBoundingBox(rank + 1, rank),
         );
@@ -709,7 +715,7 @@ export class CoordinateSpaceTransformWidget extends RefCounted {
       newInputSpace = makeCoordinateSpace({
         valid: newInputSpace.valid,
         rank: rank + 1,
-        names: [...newInputSpace.names, ""],
+        names: [...newInputSpace.names, inputName],
         ids: [...newInputSpace.ids, newDimensionId()],
         timestamps: [...newInputSpace.timestamps, Date.now()],
         scales: Float64Array.from([...newInputSpace.scales, scale]),
