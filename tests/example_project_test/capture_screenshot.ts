@@ -17,6 +17,7 @@
 import crypto from "node:crypto";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect } from "@playwright/test";
+import type { Viewer } from "#src/viewer.js";
 import { sendScreenshotServerCommand } from "#tests/example_project_test/screenshot_comparison_server.js";
 
 const TEST_FRAGMENT =
@@ -48,19 +49,25 @@ export async function captureNeuroglancerScreenshot(
     .poll(
       async () =>
         page.evaluate(() => {
-          try {
-            const viewer = (globalThis as any).viewer;
-            return typeof viewer !== "undefined" && viewer.isReady();
-          } catch {
-            return false;
+          const { viewer } = globalThis as typeof globalThis & {
+            viewer?: Pick<Viewer, "isReady">;
+          };
+          if (viewer === undefined) {
+            return "Viewer has not initialized";
           }
+          let blocker = "Viewer is not ready";
+          return viewer.isReady((reason) => {
+            blocker = reason;
+          })
+            ? null
+            : blocker;
         }),
       {
         message: "Waiting for data to load in Neuroglancer",
         timeout: DATA_LOAD_TIMEOUT,
       },
     )
-    .toBeTruthy();
+    .toBeNull();
 
   const screenshot = await page.screenshot();
   testInfo.attach("screenshot", { body: screenshot, contentType: "image/png" });

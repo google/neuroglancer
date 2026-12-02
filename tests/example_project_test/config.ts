@@ -15,7 +15,7 @@
  */
 
 import path from "node:path";
-import type { Project } from "@playwright/test";
+import type { PlaywrightWorkerOptions, Project } from "@playwright/test";
 import { defineConfig } from "@playwright/test";
 import type { ClientTestOptions } from "#tests/example_project_test/client_test_options.js";
 import { maybeStartScreenshotComparisonServer } from "#tests/example_project_test/screenshot_comparison_server.js";
@@ -67,7 +67,7 @@ const ROOT_CLIENT: ClientOptions = {
 
 const CLIENTS = [ROOT_CLIENT, ...EXAMPLE_PROJECTS];
 
-type ClientTestProject = Project<ClientTestOptions>;
+type ClientTestProject = Project<ClientTestOptions, PlaywrightWorkerOptions>;
 
 // Set longer than the data load timeout with some extra leeway
 const SCREENSHOT_TEST_TIMEOUT = 40000;
@@ -124,7 +124,11 @@ export default defineConfig<ClientTestOptions>({
         testDir: "tests/example_project_test",
         testMatch: /capture_dev_server_screenshot\.ts/,
         timeout: SCREENSHOT_TEST_TIMEOUT,
-        use: { clientDir, clientBuildOptions },
+        use: {
+          clientDir,
+          clientBuildOptions,
+          trace: "retain-on-failure",
+        },
         dependencies: [
           ...(installNodeModulesDependencies ?? []),
           "reset_screenshots",
