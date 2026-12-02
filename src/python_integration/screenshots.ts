@@ -90,6 +90,7 @@ export class ScreenshotHandler extends RefCounted {
    */
   private wasAlreadyVisible = false;
   private previousRequest: string | undefined = undefined;
+  private tracedWaitingRequest: string | undefined = undefined;
   private debouncedMaybeSendScreenshot = this.registerCancellable(
     debounce(() => this.maybeSendScreenshot(), 0),
   );
@@ -158,9 +159,20 @@ export class ScreenshotHandler extends RefCounted {
     ),
   );
 
-  constructor(public viewer: Viewer) {
+  constructor(
+    public viewer: Viewer,
+    private traceScreenshots = false,
+  ) {
     super();
     this.requestState.changed.add(this.debouncedMaybeSendScreenshot);
+    if (traceScreenshots) {
+      this.requestState.changed.add(() => {
+        const id = this.requestState.value;
+        if (id !== undefined) {
+          console.info(`[screenshot-trace] browser received id=${id}`);
+        }
+      });
+    }
     this.registerDisposer(
       viewer.display.updateFinished.add(this.debouncedMaybeSendScreenshot),
     );
@@ -179,6 +191,12 @@ export class ScreenshotHandler extends RefCounted {
     const shouldForceScreenshot =
       this.viewer.display.screenshotMode.value === ScreenshotMode.FORCE;
     if (!viewer.isReady() && !shouldForceScreenshot) {
+      if (this.traceScreenshots && this.tracedWaitingRequest !== requestState) {
+        this.tracedWaitingRequest = requestState;
+        console.info(
+          `[screenshot-trace] browser waiting for ready id=${requestState}`,
+        );
+      }
       this.wasAlreadyVisible = false;
       this.throttledSendStatistics(requestState);
       return;
@@ -192,6 +210,9 @@ export class ScreenshotHandler extends RefCounted {
     this.wasAlreadyVisible = false;
     this.previousRequest = requestState;
     this.throttledSendStatistics.cancel();
+    if (this.traceScreenshots) {
+      console.info(`[screenshot-trace] browser capture id=${requestState}`);
+    }
     viewer.display.draw();
     const screenshotData = viewer.display.canvas.toDataURL();
     const resolutionMetadata = getViewerResolutionMetadata(viewer);
@@ -230,6 +251,9 @@ export class ScreenshotHandler extends RefCounted {
       },
     };
 
+    if (this.traceScreenshots) {
+      console.info(`[screenshot-trace] browser dispatch id=${requestState}`);
+    }
     this.sendScreenshotRequested.dispatch(actionState);
   }
 }

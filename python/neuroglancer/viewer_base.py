@@ -18,6 +18,7 @@ import collections.abc
 import contextlib
 import json
 import re
+import sys
 import typing
 from concurrent.futures import Future
 
@@ -81,6 +82,8 @@ class LocalVolumeManager(trackable_state.ChangeNotifier):
 
 
 class ViewerCommonBase:
+    _trace_screenshots = False
+
     def __init__(
         self, token: str | None = None, allow_credentials: bool | None = None
     ) -> None:
@@ -181,6 +184,12 @@ class ViewerCommonBase:
         def set_screenshot_id(s):
             s.screenshot = screenshot_id
 
+        if self._trace_screenshots:
+            print(
+                f"[screenshot-trace] python request id={screenshot_id}",
+                file=sys.stderr,
+                flush=True,
+            )
         self.config_state.retry_txn(set_screenshot_id, lock=True)
         self._screenshot_callbacks[screenshot_id] = (callback, statistics_callback)
 
@@ -234,11 +243,19 @@ class ViewerCommonBase:
         return result
 
     def _handle_screenshot_reply(self, s: viewer_config_state.ActionState):
+        screenshot_id = s.screenshot.id
+        if self._trace_screenshots:
+            print(
+                f"[screenshot-trace] python reply id={screenshot_id} "
+                f"callback_registered={screenshot_id in self._screenshot_callbacks}",
+                file=sys.stderr,
+                flush=True,
+            )
+
         def set_screenshot_id(s):
             s.screenshot = None
 
         self.config_state.retry_txn(set_screenshot_id, lock=True)
-        screenshot_id = s.screenshot.id
         callback = self._screenshot_callbacks.pop(screenshot_id, None)
         if callback is not None:
             callback[0](s)

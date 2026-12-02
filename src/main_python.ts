@@ -142,7 +142,10 @@ configState.add("actions", remoteActionHandler.actionSet);
 
 configState.add("statusMessages", new TrackableBasedStatusMessages());
 
-const screenshotHandler = new ScreenshotHandler(viewer);
+const screenshotHandler = new ScreenshotHandler(
+  viewer,
+  new URLSearchParams(location.search).get("traceScreenshots") === "1",
+);
 configState.add("screenshot", screenshotHandler.requestState);
 
 const volumeHandler = new VolumeRequestHandler(viewer);

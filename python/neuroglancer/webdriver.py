@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from selenium.webdriver.common.bidi.log import ConsoleLogEntry
@@ -180,7 +181,13 @@ class Webdriver(WebdriverBase):
 
     def _init_driver(self):
         super()._init_driver()
-        self.driver.get(self.viewer.get_viewer_url())
+        url = self.viewer.get_viewer_url()
+        if self.debug:
+            self.viewer._trace_screenshots = True
+            parts = urlsplit(url)
+            query = "&".join(filter(None, (parts.query, "traceScreenshots=1")))
+            url = parts._replace(query=query).geturl()
+        self.driver.get(url)
 
     def sync(self):
         """Wait until client is ready."""
