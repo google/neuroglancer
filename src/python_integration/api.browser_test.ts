@@ -22,17 +22,19 @@ import {
 import { TrackableValue } from "#src/trackable_value.js";
 import { verifyString } from "#src/util/json.js";
 
-it("traces why a shared-state generation was skipped or deferred", async () => {
+function makeClient() {
   const { href } = location;
   const { state: historyState } = history;
-  let client: Client;
   try {
     history.replaceState(historyState, "", "/v/test");
-    client = new Client();
+    return new Client();
   } finally {
     history.replaceState(historyState, "", href);
   }
+}
 
+it("traces why a shared-state generation was skipped or deferred", async () => {
+  const client = makeClient();
   vi.useFakeTimers();
   const info = vi.spyOn(console, "info").mockImplementation(() => {});
   const firstPost = Promise.withResolvers<Response>();
@@ -74,6 +76,49 @@ it("traces why a shared-state generation was skipped or deferred", async () => {
     synchronizer.dispose();
     vi.unstubAllGlobals();
     info.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+it("posts against the latest server generation when an older response body arrives late", async () => {
+  const client = makeClient();
+  vi.useFakeTimers();
+  const responseBody = Promise.withResolvers<{ g: string }>();
+  const readResponseBody = vi.fn(() => responseBody.promise);
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      Object.assign(new Response(), { json: readResponseBody }),
+    )
+    .mockImplementation(async () => Response.json({ g: "accepted" }));
+  vi.stubGlobal("fetch", fetch);
+  const state = new TrackableValue("", verifyString);
+  const synchronizer = new ClientStateSynchronizer(client, state, 10);
+  const advance = () => vi.advanceTimersByTimeAsync(20);
+  try {
+    synchronizer.setServerState("initial", "initial-generation");
+    state.value = "first";
+    await advance();
+    expect(readResponseBody).toHaveBeenCalledOnce();
+
+    synchronizer.setServerState("server", "new-server-generation");
+    state.value = "second";
+    await advance();
+    responseBody.resolve({ g: "old-accepted-generation" });
+    await advance();
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][1]?.body).toBe(
+      JSON.stringify({
+        s: "second",
+        g: state.changed.count,
+        pg: "new-server-generation",
+        c: client.clientId,
+      }),
+    );
+  } finally {
+    synchronizer.dispose();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   }
 });

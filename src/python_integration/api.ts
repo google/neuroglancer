@@ -130,12 +130,13 @@ export class ClientStateSynchronizer extends RefCounted {
         }
         try {
           this.traceDecision(clientGeneration, "POST");
+          const previousServerGeneration = this.lastServerGeneration;
           const response = await fetch(this.client.urls.state, {
             method: "POST",
             body: JSON.stringify({
               s: newStateJson,
               g: clientGeneration,
-              pg: this.lastServerGeneration,
+              pg: previousServerGeneration,
               c: this.client.clientId,
             }),
           });
@@ -146,9 +147,12 @@ export class ClientStateSynchronizer extends RefCounted {
           }
           if (response.status === 200) {
             const responseJson = await response.json();
-            this.lastServerState = newStateEncoded;
-            this.lastServerGeneration = responseJson.g;
-            this.clientGeneration = clientGeneration;
+            // An EventSource update may have arrived while the POST was in flight.
+            if (this.lastServerGeneration === previousServerGeneration) {
+              this.lastServerState = newStateEncoded;
+              this.lastServerGeneration = responseJson.g;
+              this.clientGeneration = clientGeneration;
+            }
           } else if (response.status === 412) {
             // Do nothing, updated state will be received via the `EventSource`.
           } else {
