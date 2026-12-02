@@ -157,7 +157,10 @@ function getSourceSnapshot(
 
 function redactUrl(x: string | undefined): string | undefined {
   if (x === undefined) return undefined;
-  return x.replaceAll(/(?<=http:\/\/localhost:)[0-9]+/g, "*");
+  return x.replaceAll(
+    /http:\/\/(?:localhost|127\.0\.0\.1):[0-9]+(?=\/)/g,
+    "http://localhost:*",
+  );
 }
 
 export function loggingProgressListener(): ProgressListener {
