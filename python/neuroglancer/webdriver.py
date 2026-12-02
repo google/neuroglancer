@@ -33,6 +33,25 @@ else:
 LogListener = Callable[[ConsoleLogEntry], None]
 
 
+def _source_shape(value: object) -> str:
+    if isinstance(value, list):
+        entries = [
+            type(entry).__name__
+            if not isinstance(entry, dict)
+            else _source_shape(entry)
+            for entry in value[:2]
+        ]
+        return f"list(len={len(value)}, first=[{'; '.join(entries)}])"
+    if isinstance(value, dict):
+        fields = (
+            key
+            for key in ("url", "transform", "enableDefaultSubsources", "subsources")
+            if key in value
+        )
+        return f"dict({','.join(fields)})"
+    return type(value).__name__
+
+
 def _state_difference_paths(
     screenshot: object, python: object, path: str = "$"
 ) -> Iterator[str]:
@@ -44,7 +63,18 @@ def _state_difference_paths(
             field = key if re.fullmatch(r"[a-zA-Z0-9_]{1,64}", key) else "<key>"
             child_path = f"{path}.{field}"
             if key not in screenshot or key not in python:
-                yield child_path
+                if key == "source":
+                    browser_shape = (
+                        _source_shape(screenshot[key])
+                        if key in screenshot
+                        else "missing"
+                    )
+                    python_shape = (
+                        _source_shape(python[key]) if key in python else "missing"
+                    )
+                    yield f"{child_path} (browser={browser_shape}, python={python_shape})"
+                else:
+                    yield child_path
             else:
                 yield from _state_difference_paths(
                     screenshot[key], python[key], child_path
@@ -57,7 +87,10 @@ def _state_difference_paths(
         for i, (left, right) in enumerate(zip(screenshot, python)):
             yield from _state_difference_paths(left, right, f"{path}[{i}]")
     else:
-        yield path
+        if path.endswith(".source"):
+            yield f"{path} (browser={_source_shape(screenshot)}, python={_source_shape(python)})"
+        else:
+            yield path
 
 
 class WebdriverBase:

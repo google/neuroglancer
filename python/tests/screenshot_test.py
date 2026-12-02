@@ -35,11 +35,24 @@ def test_sync_traces_changed_state_mismatch_only(monkeypatch, capsys, debug):
     missing_visibility = neuroglancer.ViewerState(
         {"layers": [{"source": [source_url]}]}
     )
+    different_source_shape = neuroglancer.ViewerState(
+        {
+            "layers": [
+                {"source": {"url": other_source_url, "subsources": {}}, "visible": True}
+            ]
+        }
+    )
     screenshot = Mock(
         side_effect=[
             SimpleNamespace(viewer_state=state, screenshot=SimpleNamespace(id=str(i)))
             for i, state in enumerate(
-                [different_source, different_source, missing_visibility, python_state]
+                [
+                    different_source,
+                    different_source,
+                    missing_visibility,
+                    different_source_shape,
+                    python_state,
+                ]
             )
         ]
     )
@@ -52,12 +65,13 @@ def test_sync_traces_changed_state_mismatch_only(monkeypatch, capsys, debug):
     )
 
     assert driver.sync() is python_state
-    assert screenshot.call_count == 4
+    assert screenshot.call_count == 5
     assert capsys.readouterr().err.splitlines() == (
         [
             "[screenshot-trace] python sync state mismatch id=0 fields=$.layers[0].source[0]",
             "[screenshot-trace] python sync state mismatch id=2 fields=$.layers[0].visible",
-            "[screenshot-trace] python sync state matched id=3",
+            "[screenshot-trace] python sync state mismatch id=3 fields=$.layers[0].source (browser=dict(url,subsources), python=list(len=1, first=[str]))",
+            "[screenshot-trace] python sync state matched id=4",
         ]
         if debug
         else []

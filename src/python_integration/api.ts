@@ -53,6 +53,7 @@ export class ClientStateSynchronizer extends RefCounted {
     public client: Client,
     public state: Trackable,
     updateDelayMilliseconds: number | null,
+    private traceStateUpdates = false,
   ) {
     super();
     if (updateDelayMilliseconds !== null) {
@@ -95,6 +96,11 @@ export class ClientStateSynchronizer extends RefCounted {
           // is also important for making things work in the presence of multiple simultaneous
           // clients.
           this.clientGeneration = clientGeneration;
+          if (this.traceStateUpdates) {
+            console.info(
+              `[screenshot-trace] browser shared state unchanged generation=${clientGeneration}`,
+            );
+          }
           return;
         }
         if (DEBUG) {
@@ -105,6 +111,11 @@ export class ClientStateSynchronizer extends RefCounted {
           });
         }
         try {
+          if (this.traceStateUpdates) {
+            console.info(
+              `[screenshot-trace] browser shared state POST generation=${clientGeneration}`,
+            );
+          }
           const response = await fetch(this.client.urls.state, {
             method: "POST",
             body: JSON.stringify({
@@ -114,6 +125,11 @@ export class ClientStateSynchronizer extends RefCounted {
               c: this.client.clientId,
             }),
           });
+          if (this.traceStateUpdates) {
+            console.info(
+              `[screenshot-trace] browser shared state POST result generation=${clientGeneration} status=${response.status}`,
+            );
+          }
           if (response.status === 200) {
             const responseJson = await response.json();
             this.lastServerState = newStateEncoded;
@@ -141,6 +157,11 @@ export class ClientStateSynchronizer extends RefCounted {
     this.lastServerState = JSON.stringify(state);
     this.clientGeneration = trackable.changed.count;
     this.lastServerGeneration = generation;
+    if (this.traceStateUpdates) {
+      console.info(
+        `[screenshot-trace] browser applied server shared state generation=${this.clientGeneration}`,
+      );
+    }
   }
 }
 

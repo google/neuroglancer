@@ -356,11 +356,20 @@ class SetStateHandler(BaseRequestHandler):
             new_generation = viewer.set_state(
                 state, f"{client_id}/{generation}", existing_generation=prev_generation
             )
+            status = 200
             self.set_header("Content-type", "application/json")
             self.finish(json.dumps({"g": new_generation}))
         except ConcurrentModificationError:
+            status = 412
             self.set_status(412)
             self.finish("")
+        if viewer._trace_screenshots:
+            client_generation = generation if isinstance(generation, int) else "invalid"
+            print(
+                f"[screenshot-trace] python shared state POST generation={client_generation} status={status}",
+                file=sys.stderr,
+                flush=True,
+            )
 
 
 class CredentialsHandler(BaseRequestHandler):

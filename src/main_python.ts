@@ -142,10 +142,9 @@ configState.add("actions", remoteActionHandler.actionSet);
 
 configState.add("statusMessages", new TrackableBasedStatusMessages());
 
-const screenshotHandler = new ScreenshotHandler(
-  viewer,
-  new URLSearchParams(location.search).get("traceScreenshots") === "1",
-);
+const traceScreenshots =
+  new URLSearchParams(location.search).get("traceScreenshots") === "1";
+const screenshotHandler = new ScreenshotHandler(viewer, traceScreenshots);
 configState.add("screenshot", screenshotHandler.requestState);
 
 const volumeHandler = new VolumeRequestHandler(viewer);
@@ -212,7 +211,10 @@ size.changed.add(debounce(() => updateSize(), 0));
 const states = new Map<string, ClientStateSynchronizer>();
 states.set("c", new ClientStateSynchronizer(client, configState, null));
 if (sharedState !== undefined) {
-  states.set("s", new ClientStateSynchronizer(client, sharedState, 100));
+  states.set(
+    "s",
+    new ClientStateSynchronizer(client, sharedState, 100, traceScreenshots),
+  );
 }
 new ClientStateReceiver(client, states);
 remoteActionHandler.sendActionRequested.add((action, state) =>
