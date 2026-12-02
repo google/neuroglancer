@@ -13,8 +13,55 @@
 # limitations under the License.
 """Tests basic screenshot functionality."""
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import neuroglancer
 import numpy as np
+import pytest
+from neuroglancer.webdriver import Webdriver
+
+
+@pytest.mark.parametrize("debug", [True, False])
+def test_sync_traces_changed_state_mismatch_only(monkeypatch, capsys, debug):
+    source_url = "https://example.invalid/private-source"
+    python_state = neuroglancer.ViewerState(
+        {"layers": [{"source": [source_url], "visible": True}]}
+    )
+    other_source_url = "https://example.invalid/other-source"
+    different_source = neuroglancer.ViewerState(
+        {"layers": [{"source": [other_source_url], "visible": True}]}
+    )
+    missing_visibility = neuroglancer.ViewerState(
+        {"layers": [{"source": [source_url]}]}
+    )
+    screenshot = Mock(
+        side_effect=[
+            SimpleNamespace(viewer_state=state, screenshot=SimpleNamespace(id=str(i)))
+            for i, state in enumerate(
+                [different_source, different_source, missing_visibility, python_state]
+            )
+        ]
+    )
+    monkeypatch.setattr(Webdriver, "_init_driver", lambda self: None)
+    monkeypatch.setattr("neuroglancer.webdriver.time.sleep", Mock())
+    driver = Webdriver(
+        viewer=SimpleNamespace(state=python_state, screenshot=screenshot),
+        print_logs=False,
+        debug=debug,
+    )
+
+    assert driver.sync() is python_state
+    assert screenshot.call_count == 4
+    assert capsys.readouterr().err.splitlines() == (
+        [
+            "[screenshot-trace] python sync state mismatch id=0 fields=$.layers[0].source[0]",
+            "[screenshot-trace] python sync state mismatch id=2 fields=$.layers[0].visible",
+            "[screenshot-trace] python sync state matched id=3",
+        ]
+        if debug
+        else []
+    )
 
 
 def test_screenshot_basic(webdriver):

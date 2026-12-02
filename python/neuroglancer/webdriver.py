@@ -18,16 +18,46 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from itertools import islice
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from selenium.webdriver.common.bidi.log import ConsoleLogEntry
+
+    from .viewer_state import ViewerState
 else:
     ConsoleLogEntry = None
 
 LogListener = Callable[[ConsoleLogEntry], None]
+
+
+def _state_difference_paths(
+    screenshot: object, python: object, path: str = "$"
+) -> Iterator[str]:
+    if screenshot == python:
+        return
+    if isinstance(screenshot, dict) and isinstance(python, dict):
+        for key in sorted(screenshot.keys() | python.keys()):
+            # Dynamic keys may contain URLs or other user data.
+            field = key if re.fullmatch(r"[a-zA-Z0-9_]{1,64}", key) else "<key>"
+            child_path = f"{path}.{field}"
+            if key not in screenshot or key not in python:
+                yield child_path
+            else:
+                yield from _state_difference_paths(
+                    screenshot[key], python[key], child_path
+                )
+    elif (
+        isinstance(screenshot, list)
+        and isinstance(python, list)
+        and len(screenshot) == len(python)
+    ):
+        for i, (left, right) in enumerate(zip(screenshot, python)):
+            yield from _state_difference_paths(left, right, f"{path}[{i}]")
+    else:
+        yield path
 
 
 class WebdriverBase:
@@ -189,12 +219,40 @@ class Webdriver(WebdriverBase):
             url = parts._replace(query=query).geturl()
         self.driver.get(url)
 
-    def sync(self):
+    def sync(self) -> "ViewerState":
         """Wait until client is ready."""
+        last_mismatch: tuple[str, ...] | None = None
         while True:
-            new_state = self.viewer.screenshot().viewer_state
+            reply = self.viewer.screenshot()
+            new_state = reply.viewer_state
             # Ensure self.viewer.state has also been updated to the new state.
             # The state sent in the screenshot reply can be newer.
-            if new_state == self.viewer.state:
+            python_state = self.viewer.state
+            if new_state == python_state:
+                if last_mismatch is not None:
+                    print(
+                        f"[screenshot-trace] python sync state matched id={reply.screenshot.id}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                 return new_state
+            if self.debug:
+                paths = tuple(
+                    islice(
+                        _state_difference_paths(
+                            new_state.to_json(), python_state.to_json()
+                        ),
+                        13,
+                    )
+                )
+                if len(paths) > 12:
+                    paths = (*paths[:12], "...")
+                if paths != last_mismatch:
+                    last_mismatch = paths
+                    fields = ", ".join(paths) or "$"
+                    print(
+                        f"[screenshot-trace] python sync state mismatch id={reply.screenshot.id} fields={fields}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
             time.sleep(0.1)
