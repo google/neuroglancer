@@ -48,6 +48,9 @@ export class ClientStateSynchronizer extends RefCounted {
   lastServerGeneration = "";
   private needUpdate = false;
   private updateInProgress = false;
+  private lastTracedDecision:
+    | { generation: number; decision: string }
+    | undefined;
 
   constructor(
     public client: Client,
@@ -73,9 +76,27 @@ export class ClientStateSynchronizer extends RefCounted {
     }
   }
 
+  private traceDecision(
+    generation: number,
+    decision: "deferred" | "already handled" | "unchanged" | "POST",
+  ) {
+    if (
+      !this.traceStateUpdates ||
+      (this.lastTracedDecision?.generation === generation &&
+        this.lastTracedDecision.decision === decision)
+    ) {
+      return;
+    }
+    this.lastTracedDecision = { generation, decision };
+    console.info(
+      `[screenshot-trace] browser shared state ${decision} generation=${generation}`,
+    );
+  }
+
   private async handleStateChanged() {
     this.needUpdate = true;
     if (this.updateInProgress) {
+      this.traceDecision(this.state.changed.count, "deferred");
       return;
     }
     try {
@@ -84,6 +105,7 @@ export class ClientStateSynchronizer extends RefCounted {
         this.needUpdate = false;
         const clientGeneration = this.state.changed.count;
         if (clientGeneration === this.clientGeneration) {
+          this.traceDecision(clientGeneration, "already handled");
           return;
         }
         const newStateJson = getCachedJson(this.state).value;
@@ -96,11 +118,7 @@ export class ClientStateSynchronizer extends RefCounted {
           // is also important for making things work in the presence of multiple simultaneous
           // clients.
           this.clientGeneration = clientGeneration;
-          if (this.traceStateUpdates) {
-            console.info(
-              `[screenshot-trace] browser shared state unchanged generation=${clientGeneration}`,
-            );
-          }
+          this.traceDecision(clientGeneration, "unchanged");
           return;
         }
         if (DEBUG) {
@@ -111,11 +129,7 @@ export class ClientStateSynchronizer extends RefCounted {
           });
         }
         try {
-          if (this.traceStateUpdates) {
-            console.info(
-              `[screenshot-trace] browser shared state POST generation=${clientGeneration}`,
-            );
-          }
+          this.traceDecision(clientGeneration, "POST");
           const response = await fetch(this.client.urls.state, {
             method: "POST",
             body: JSON.stringify({

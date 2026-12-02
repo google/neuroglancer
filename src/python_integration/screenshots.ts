@@ -249,10 +249,9 @@ export class ScreenshotHandler extends RefCounted {
         depthData = await toBase64(depthArray);
       }
     }
+    const { generation, value } = getCachedJson(viewer.state);
     const actionState = {
-      viewerState: JSON.parse(
-        JSON.stringify(getCachedJson(this.viewer.state).value),
-      ),
+      viewerState: JSON.parse(JSON.stringify(value)),
       selectedValues: JSON.parse(
         JSON.stringify(layerSelectedValues, bigintToStringJsonReplacer),
       ),
@@ -268,7 +267,9 @@ export class ScreenshotHandler extends RefCounted {
     };
 
     if (this.traceScreenshots) {
-      console.info(`[screenshot-trace] browser dispatch id=${requestState}`);
+      console.info(
+        `[screenshot-trace] browser dispatch id=${requestState} generation=${generation}`,
+      );
     }
     this.sendScreenshotRequested.dispatch(actionState);
   }
