@@ -90,7 +90,7 @@ export class ScreenshotHandler extends RefCounted {
    */
   private wasAlreadyVisible = false;
   private previousRequest: string | undefined = undefined;
-  private tracedWaitingRequest: string | undefined = undefined;
+  private tracedWait: { id: string; blocker: string } | undefined;
   private debouncedMaybeSendScreenshot = this.registerCancellable(
     debounce(() => this.maybeSendScreenshot(), 0),
   );
@@ -183,6 +183,7 @@ export class ScreenshotHandler extends RefCounted {
     const { previousRequest } = this;
     const { layerSelectedValues } = this.viewer;
     if (requestState === undefined || requestState === previousRequest) {
+      this.tracedWait = undefined;
       this.wasAlreadyVisible = false;
       this.throttledSendStatistics.cancel();
       return;
@@ -190,16 +191,30 @@ export class ScreenshotHandler extends RefCounted {
     const { viewer } = this;
     const shouldForceScreenshot =
       this.viewer.display.screenshotMode.value === ScreenshotMode.FORCE;
-    if (!viewer.isReady() && !shouldForceScreenshot) {
-      if (this.traceScreenshots && this.tracedWaitingRequest !== requestState) {
-        this.tracedWaitingRequest = requestState;
-        console.info(
-          `[screenshot-trace] browser waiting for ready id=${requestState}`,
-        );
-      }
+    const ready = viewer.isReady(
+      this.traceScreenshots && !shouldForceScreenshot
+        ? (blocker) => {
+            if (
+              this.tracedWait?.id === requestState &&
+              this.tracedWait.blocker === blocker
+            ) {
+              return;
+            }
+            this.tracedWait = { id: requestState, blocker };
+            console.info(
+              `[screenshot-trace] browser waiting for ready id=${requestState} blocker=${blocker}`,
+            );
+          }
+        : undefined,
+    );
+    if (!ready && !shouldForceScreenshot) {
       this.wasAlreadyVisible = false;
       this.throttledSendStatistics(requestState);
       return;
+    }
+    if (ready && this.tracedWait?.id === requestState) {
+      this.tracedWait = undefined;
+      console.info(`[screenshot-trace] browser ready id=${requestState}`);
     }
     if (!this.wasAlreadyVisible && !shouldForceScreenshot) {
       this.throttledSendStatistics(requestState);
@@ -208,6 +223,7 @@ export class ScreenshotHandler extends RefCounted {
       return;
     }
     this.wasAlreadyVisible = false;
+    this.tracedWait = undefined;
     this.previousRequest = requestState;
     this.throttledSendStatistics.cancel();
     if (this.traceScreenshots) {

@@ -15,6 +15,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeLayer } from "#src/layer/index.js";
 import { PrefetchManager } from "#src/python_integration/prefetch.js";
 import { setupEngine } from "#src/ui/default_viewer_setup.js";
 import type { MinimalViewerOptions } from "#src/ui/minimal_viewer.js";
@@ -48,6 +49,34 @@ function makeViewer(options: Partial<MinimalViewerOptions> = {}) {
   const target = makeTarget();
   return track(makeMinimalViewer({ target, ...options }), target);
 }
+
+it("reports the blocking display panel or layer, then becomes ready", () => {
+  const viewer = makeViewer({ showLayerDialog: false });
+  viewer.layout.restoreState("xy");
+  viewer.display.draw();
+  const [panel] = viewer.display.panels;
+  const panelReady = vi.spyOn(panel, "isReady").mockReturnValue(false);
+  vi.spyOn(panel, "visible", "get").mockReturnValue(true);
+  const layer = makeLayer(viewer.layerSpecification, "loading layer", {
+    type: "new",
+  });
+  viewer.layerSpecification.add(layer);
+  const layerReady = vi.spyOn(layer, "isReady").mockReturnValue(false);
+  const reportBlocker = vi.fn();
+
+  expect(viewer.isReady(reportBlocker)).toBe(false);
+  expect(reportBlocker).toHaveBeenLastCalledWith(
+    "display panel index=0 type=slice",
+  );
+
+  panelReady.mockReturnValue(true);
+  expect(viewer.isReady(reportBlocker)).toBe(false);
+  expect(reportBlocker).toHaveBeenLastCalledWith('layer name="loading layer"');
+
+  layerReady.mockReturnValue(true);
+  expect(viewer.isReady(reportBlocker)).toBe(true);
+  expect(reportBlocker).toHaveBeenCalledTimes(2);
+});
 
 describe("ViewerChrome", () => {
   it("builds the top row and the side panels by default", () => {

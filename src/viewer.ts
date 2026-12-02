@@ -1031,13 +1031,14 @@ export class Viewer extends RefCounted implements ViewerState {
     }
   }
 
-  isReady() {
+  isReady(reportBlocker?: (blocker: string) => void) {
     this.chunkQueueManager.flushPendingChunkUpdates();
-    if (!this.display.isReady()) {
+    if (!this.display.isReady(reportBlocker)) {
       return false;
     }
     for (const layer of this.layerManager.managedLayers) {
       if (!layer.isReady()) {
+        reportBlocker?.(`layer name=${JSON.stringify(layer.name)}`);
         return false;
       }
     }

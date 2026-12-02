@@ -103,6 +103,7 @@ export function renderViewportsEqual(a: RenderViewport, b: RenderViewport) {
 }
 
 export abstract class RenderedPanel extends RefCounted {
+  readonly readinessPanelType: string = "rendered";
   gl: GL;
 
   // Generation used to check whether the following bounds-related fields are up to date.
@@ -590,12 +591,18 @@ export class DisplayContext extends RefCounted implements FrameNumberCounter {
     this.scheduleRedraw();
   }
 
-  isReady() {
+  isReady(reportBlocker?: (blocker: string) => void) {
     for (const panel of this.panels) {
       if (!panel.visible) {
         continue;
       }
       if (!panel.isReady()) {
+        if (reportBlocker !== undefined) {
+          const index = Array.from(this.panels).indexOf(panel);
+          reportBlocker(
+            `display panel index=${index} type=${panel.readinessPanelType}`,
+          );
+        }
         return false;
       }
     }

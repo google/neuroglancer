@@ -100,6 +100,7 @@ const tempVec3b = vec3.create();
 const tempVec4 = vec4.create();
 
 export class SliceViewPanel extends RenderedDataPanel {
+  override readonly readinessPanelType = "slice";
   declare viewer: SliceViewerState;
   private sliceViewRenderHelper;
 
