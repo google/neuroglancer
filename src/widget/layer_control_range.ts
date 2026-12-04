@@ -33,6 +33,7 @@ export function rangeLayerControl<LayerType extends UserLayer>(
   },
 ): LayerControlFactory<LayerType, RangeWidget> {
   return {
+    getWatchableValue: (layer) => getter(layer).value,
     makeControl: (layer, context) => {
       const { value, options } = getter(layer);
       const control = context.registerDisposer(new RangeWidget(value, options));

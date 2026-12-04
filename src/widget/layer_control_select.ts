@@ -41,6 +41,7 @@ export function selectLayerControl<
   },
 ): LayerControlFactory<LayerType, EnumSelectWidget<number>> {
   return {
+    getWatchableValue: (layer) => getter(layer).value,
     makeControl: (layer, context) => {
       const { value, options } = getter(layer);
       const initialIndex = Math.max(

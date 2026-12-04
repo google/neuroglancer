@@ -26,6 +26,7 @@ import {
   registerTool,
   ToolBindingWidget,
 } from "#src/ui/tool.js";
+import type { PaletteControl } from "#src/ui/tool_palette.js";
 import type { RefCounted } from "#src/util/disposable.js";
 import { WatchableVisibilityPriority } from "#src/visibility_priority/frontend.js";
 import { DependentViewWidget } from "#src/widget/dependent_view_widget.js";
@@ -62,6 +63,8 @@ export interface LayerControlFactory<
     activation: ToolActivation<LayerControlTool<LayerType>>,
     control: ControlType,
   ) => void;
+  getWatchableValue?: (layer: LayerType) => WatchableValueInterface<unknown>;
+  copyValue?: (value: unknown) => unknown;
 }
 
 export interface LayerControlDefinition<
@@ -162,6 +165,15 @@ export class LayerControlTool<
       "neuroglancer-layer-options-control-container",
     );
     return controlContainer;
+  }
+  getPaletteControl(): PaletteControl | undefined {
+    const watchableValue = this.options.getWatchableValue?.(this.layer);
+    if (watchableValue === undefined) return undefined;
+    return {
+      matchKey: JSON.stringify(this.toJSON()),
+      watchableValue,
+      copyValue: this.options.copyValue,
+    };
   }
   get description() {
     const { options } = this;

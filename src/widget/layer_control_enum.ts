@@ -29,6 +29,7 @@ export function enumLayerControl<LayerType extends UserLayer, T extends number>(
   getter: (layer: LayerType) => TrackableEnum<T>,
 ): LayerControlFactory<LayerType, EnumSelectWidget<T>> {
   return {
+    getWatchableValue: getter,
     makeControl: (layer, context) => {
       const value = getter(layer);
       const control = context.registerDisposer(new EnumSelectWidget(value));
