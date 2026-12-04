@@ -204,6 +204,12 @@ function setupLayerPostCreation(
   if (!addedLayer.layer) return;
   const userImageLayer = addedLayer.layer as ImageUserLayer;
   userImageLayer.fragmentMain.value = MULTICHANNEL_FRAGMENT_MAIN;
+  const renderingPanel = userImageLayer.panels.panels.find((panel) =>
+    panel.tabs.includes("rendering"),
+  );
+  if (renderingPanel !== undefined) {
+    renderingPanel.selectedTab.value = "rendering";
+  }
 
   const active = channel?.active ?? channelIndex <= 3;
   addedLayer.setArchived(!active);
