@@ -411,6 +411,7 @@ export function renderScaleLayerControl<
   ) => WidgetType,
 ): LayerControlFactory<LayerType, RenderScaleWidget> {
   return {
+    getWatchableValue: (layer) => getter(layer).target,
     makeControl: (layer, context) => {
       const { histogram, target } = getter(layer);
       const control = context.registerDisposer(

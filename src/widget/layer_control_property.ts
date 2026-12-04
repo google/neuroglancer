@@ -131,6 +131,7 @@ export function propertyLayerControl<LayerType extends UserLayer>(
   },
 ): LayerControlFactory<LayerType, SegmentPropertySelectWidget> {
   return {
+    getWatchableValue: (layer) => getter(layer).watchableValue,
     makeControl: (layer, context) => {
       const { segmentProperties, watchableValue } = getter(layer);
       const control = context.registerDisposer(

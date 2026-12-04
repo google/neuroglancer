@@ -23,6 +23,7 @@ import {
   TrackableBooleanCheckbox,
 } from "#src/trackable_boolean.js";
 import { registerTool } from "#src/ui/tool.js";
+import type { PaletteControl } from "#src/ui/tool_palette.js";
 import { RefCounted } from "#src/util/disposable.js";
 import { removeChildren } from "#src/util/dom.js";
 import { verifyObjectProperty, verifyString } from "#src/util/json.js";
@@ -34,6 +35,7 @@ import type {
 } from "#src/webgl/dynamic_shader.js";
 import {
   getShaderSelectOptionLabel,
+  getShaderUiControlKey,
   type ShaderControlState,
 } from "#src/webgl/shader_ui_controls.js";
 import type {
@@ -341,6 +343,23 @@ class ShaderControlTool extends LayerControlTool {
         debounceCheckValidity,
       ),
     );
+  }
+
+  getPaletteControl(): PaletteControl | undefined {
+    const { shaderControlState } = this.layerShaderControls;
+    const controlState = shaderControlState.state.get(this.control);
+    if (controlState === undefined) return undefined;
+    return {
+      matchKey: JSON.stringify([
+        this.toJSON(),
+        getShaderUiControlKey(controlState.control),
+      ]),
+      watchableValue: controlState.trackable,
+      copyValue: getShaderLayerControlFactory(
+        this.layerShaderControls,
+        this.control,
+      )?.copyValue,
+    };
   }
 
   isLoading() {

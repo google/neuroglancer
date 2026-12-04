@@ -39,6 +39,7 @@ export function colorSeedLayerControl(): LayerControlFactory<SegmentationUserLay
     layer.displayState.segmentationColorGroupState.value.segmentColorHash.randomize();
   };
   return {
+    getWatchableValue: (layer) => layer.displayState.segmentColorHash,
     makeControl: (layer, context, { labelTextContainer }) => {
       const checkbox = document.createElement("input");
       checkbox.type = "radio";
