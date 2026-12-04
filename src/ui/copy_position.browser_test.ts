@@ -17,14 +17,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrackableDataSelectionState } from "#src/layer/index.js";
 import { copySelectionPositionToClipboard } from "#src/ui/selection_details.js";
-import { setClipboard } from "#src/util/clipboard.js";
 import { formatPositionText } from "#src/util/spatial_units.js";
-
-vi.mock("#src/util/clipboard.js", () => ({ setClipboard: vi.fn(() => true) }));
-
-beforeEach(() => {
-  vi.mocked(setClipboard).mockClear();
-});
 
 function makeSelectionState(position: Float32Array | undefined) {
   return {
@@ -41,15 +34,33 @@ describe("formatPositionText", () => {
 });
 
 describe("copySelectionPositionToClipboard", () => {
+  let clipboardData: DataTransfer;
+
+  beforeEach(() => {
+    clipboardData = new DataTransfer();
+    const execCommand = vi
+      .spyOn(document, "execCommand")
+      .mockImplementation(() => {
+        document.dispatchEvent(
+          new ClipboardEvent("copy", { clipboardData, cancelable: true }),
+        );
+        return true;
+      });
+    return () => {
+      execCommand.mockRestore();
+    };
+  });
+
   it("copies the position of the selection", () => {
     copySelectionPositionToClipboard(
       makeSelectionState(Float32Array.of(10.9, 20.1, 3)),
     );
-    expect(setClipboard).toHaveBeenCalledWith("10, 20, 3");
+    expect(document.execCommand).toHaveBeenCalledWith("copy");
+    expect(clipboardData.getData("text/plain")).toBe("10, 20, 3");
   });
 
   it("copies nothing when there is no selection", () => {
     copySelectionPositionToClipboard(makeSelectionState(undefined));
-    expect(setClipboard).not.toHaveBeenCalled();
+    expect(document.execCommand).not.toHaveBeenCalled();
   });
 });
