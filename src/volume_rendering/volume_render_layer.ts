@@ -476,21 +476,33 @@ void main() {
     float r = rayVector[i];
     float startFraction;
     float endFraction;
-    if (startPt >= boxLower && startPt <= boxUpper) {
-      startFraction = 0.0;
+    if (r == 0.0) {
+      if (startPt >= boxLower && startPt <= boxUpper) {
+        startFraction = 0.0;
+        endFraction = 1.0;
+      } else {
+        discard;
+      }
     } else {
-      startFraction = min((boxLower - startPt) / r, (boxUpper - startPt) / r);
-    }
-    if (endPt >= boxLower && endPt <= boxUpper) {
-      endFraction = 1.0;
-    } else {
-      endFraction = max((boxLower - startPt) / r, (boxUpper - startPt) / r);
+      if (startPt >= boxLower && startPt <= boxUpper) {
+        startFraction = 0.0;
+      } else {
+        startFraction = min((boxLower - startPt) / r, (boxUpper - startPt) / r);
+      }
+      if (endPt >= boxLower && endPt <= boxUpper) {
+        endFraction = 1.0;
+      } else {
+        endFraction = max((boxLower - startPt) / r, (boxUpper - startPt) / r);
+      }
     }
     intersectStart = max(intersectStart, startFraction);
     intersectEnd = min(intersectEnd, endFraction);
   }
+  if (intersectStart > intersectEnd) {
+    discard;
+  }
   float stepSize = (uFarLimitFraction - uNearLimitFraction) / float(uMaxSteps - 1);
-  int startStep = int(floor((intersectStart - uNearLimitFraction) / stepSize));
+  int startStep = max(0, int(floor((intersectStart - uNearLimitFraction) / stepSize)));
   int endStep = min(uMaxSteps, int(floor((intersectEnd - uNearLimitFraction) / stepSize)) + 1);
   outputColor = vec4(0, 0, 0, 0);
   revealage = 1.0;

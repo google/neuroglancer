@@ -49,6 +49,8 @@ export class ClientStateSynchronizer extends RefCounted {
   private needUpdate = false;
   private updateInProgress = false;
 
+  private debouncedHandleStateChanged: () => void;
+
   constructor(
     public client: Client,
     public state: Trackable,
@@ -56,19 +58,19 @@ export class ClientStateSynchronizer extends RefCounted {
   ) {
     super();
     if (updateDelayMilliseconds !== null) {
-      this.registerDisposer(
-        state.changed.add(
+      const handleStateChanged = this.registerCancellable(
+        throttle(
           this.registerCancellable(
-            throttle(
-              this.registerCancellable(
-                debounce(() => this.handleStateChanged(), 0),
-              ),
-              updateDelayMilliseconds,
-              { leading: false },
-            ),
+            debounce(() => this.handleStateChanged(), 0),
           ),
+          updateDelayMilliseconds,
+          { leading: false },
         ),
       );
+      this.debouncedHandleStateChanged = handleStateChanged;
+      this.registerDisposer(state.changed.add(handleStateChanged));
+    } else {
+      this.debouncedHandleStateChanged = () => {};
     }
   }
 
@@ -104,23 +106,37 @@ export class ClientStateSynchronizer extends RefCounted {
             lastServerGeneration: this.lastServerGeneration,
           });
         }
+        const prevGeneration = this.lastServerGeneration;
         try {
           const response = await fetch(this.client.urls.state, {
             method: "POST",
             body: JSON.stringify({
               s: newStateJson,
               g: clientGeneration,
-              pg: this.lastServerGeneration,
+              pg: prevGeneration,
               c: this.client.clientId,
             }),
           });
           if (response.status === 200) {
             const responseJson = await response.json();
-            this.lastServerState = newStateEncoded;
-            this.lastServerGeneration = responseJson.g;
-            this.clientGeneration = clientGeneration;
+            if (this.lastServerGeneration === prevGeneration) {
+              this.lastServerState = newStateEncoded;
+              this.lastServerGeneration = responseJson.g;
+              this.clientGeneration = clientGeneration;
+            } else {
+              // A newer server state arrived via EventSource while this
+              // request was in flight; do not clobber lastServerState /
+              // lastServerGeneration, and re-check if our current state differs.
+              this.needUpdate = true;
+            }
           } else if (response.status === 412) {
-            // Do nothing, updated state will be received via the `EventSource`.
+            // If a newer server state already arrived via EventSource while
+            // this request was in flight, lastServerGeneration has changed and
+            // we should retry sending our current state if it still differs.
+            // Otherwise, wait for the EventSource update to arrive.
+            if (this.lastServerGeneration !== prevGeneration) {
+              this.needUpdate = true;
+            }
           } else {
             throw HttpError.fromResponse(response);
           }
@@ -139,8 +155,15 @@ export class ClientStateSynchronizer extends RefCounted {
     trackable.reset();
     trackable.restoreState(state);
     this.lastServerState = JSON.stringify(state);
-    this.clientGeneration = trackable.changed.count;
     this.lastServerGeneration = generation;
+    // Do not set `this.clientGeneration = trackable.changed.count` before
+    // checking whether `restoreState` canonicalized `state` to something
+    // different from `lastServerState`; schedule `handleStateChanged` so it
+    // compares `newStateEncoded` against `lastServerState` (updating
+    // `clientGeneration` without a POST if identical, or posting the
+    // canonicalized state if different).
+    this.clientGeneration = -1;
+    this.debouncedHandleStateChanged();
   }
 }
 
