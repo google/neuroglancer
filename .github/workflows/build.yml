@@ -68,9 +68,12 @@ jobs:
         run: npm run build-python -- --no-typecheck --no-lint
       - run: npm run build-package
       - name: Run JavaScript tests (including WebGL)
-        run: npm test
+        # Bound Windows browser hangs and log the last file, test, or hook reached.
+        timeout-minutes: ${{ runner.os == 'Windows' && 8 || 360 }}
+        run: ${{ runner.os == 'Windows' && 'npm test -- --reporter=default --reporter=github-actions --reporter=./build_tools/vitest/browser_progress_reporter.ts' || 'npm test' }}
         if: ${{ runner.os != 'macOS' }}
         env:
+          DEBUG: ${{ runner.os == 'Windows' && 'vitest:browser:pool,pw:browser' || '' }}
           NEUROGLANCER_TRACE_SOURCE_TAB_REGISTRATION: ${{ runner.os == 'Windows' && '1' || '0' }}
           NEUROGLANCER_TRACE_OCDBT_SOCKET_ERRORS: ${{ runner.os == 'Windows' && '1' || '0' }}
       - name: Run JavaScript tests (excluding WebGL)
