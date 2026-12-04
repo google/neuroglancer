@@ -88,7 +88,9 @@ for (const operation of ["move", "Split"] as const) {
     expect(inverseRequest.forwarded).toBeGreaterThan(request.acknowledged!);
     await ui.redo();
     await real.saved(edited);
-    await real.reload(edited);
+    await real.reload(edited, {
+      hiddenSkeletonsOf: operation === "Split" ? [ids.Amiddle] : [],
+    });
   });
 }
 

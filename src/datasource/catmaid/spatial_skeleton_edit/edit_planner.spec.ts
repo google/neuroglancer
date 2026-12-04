@@ -1045,6 +1045,89 @@ describe("CatmaidEditPlanner", () => {
     }
   });
 
+  it("after a split, selects the former parent in the kept skeleton and shows the split-off skeleton only if it would not be drawn", () => {
+    const { planner } = makePlanner(
+      new Map([[23n, [node(1, 23), node(2, 23, 1), node(3, 23, 2)]]]),
+    );
+    const split = planner.planIntent(
+      command(SpatialSkeletonActions.splitSkeletons, "Split", {
+        kind: "split",
+        node: node(2, 23, 1),
+      }),
+      context(1, "execute"),
+    );
+    if (split.plan.semantic.kind !== "split") {
+      throw new Error("Expected split semantic.");
+    }
+    const { downstreamSegment } = split.plan.semantic;
+
+    expect(split.preview.uiHints).toMatchObject({
+      segmentVisibility: [
+        { segment: { stableId: "authority:23" }, visible: true, select: "pin" },
+        {
+          segment: downstreamSegment,
+          visible: true,
+          unlessHiddenSegmentsDrawn: true,
+        },
+      ],
+      selectedNode: {
+        kind: "select",
+        node: { stableId: "authority:1" },
+        segment: { stableId: "authority:23" },
+      },
+    });
+  });
+
+  it("a failed Undo of a split restores how both skeletons were shown and selects the former parent again", () => {
+    const { planner } = makePlanner(
+      new Map([[23n, [node(1, 23), node(2, 23, 1), node(3, 23, 2)]]]),
+    );
+    const descriptor = command(SpatialSkeletonActions.splitSkeletons, "Split", {
+      kind: "split",
+      node: node(2, 23, 1),
+    });
+    const execute = planner.planIntent(descriptor, context(1, "execute"));
+    const semantic = execute.plan.semantic;
+    if (semantic.kind !== "split") throw new Error("Expected split semantic.");
+    const inversePreview = {
+      kind: "join-split",
+      sourceSegment: semantic.sourceSegment,
+      downstreamSegment: semantic.downstreamSegment,
+      resultSegment: semantic.sourceSegment,
+      node: semantic.node,
+      formerParent: semantic.formerParent,
+    } as SpatialSkeletonEditInverseDelta;
+
+    const undo = planner.planIntent(
+      descriptor,
+      context(2, "undo", {
+        plan: execute.plan,
+        preview: execute.preview,
+        inversePreview,
+      }),
+    );
+
+    expect(undo.preview.rollbackUiHints).toMatchObject({
+      segmentVisibility: [
+        {
+          segment: { stableId: "authority:23" },
+          visible: true,
+          restoreVisibilityState: true,
+        },
+        {
+          segment: semantic.downstreamSegment,
+          visible: true,
+          restoreVisibilityState: true,
+        },
+      ],
+      selectedNode: {
+        kind: "select",
+        node: { stableId: "authority:1" },
+        segment: { stableId: "authority:23" },
+      },
+    });
+  });
+
   it("after a delete, selects the parent, or clears the selection when the skeleton is gone", () => {
     const { planner } = makePlanner(
       new Map([[23n, [node(1, 23), node(2, 23, 1)]]]),
@@ -1346,6 +1429,81 @@ describe("CatmaidEditPlanner", () => {
         }
       },
     );
+
+    it("Undo of a merge selects and shows the same as a manual split at the merged node, and a failed Redo selects that node again", () => {
+      const { planner } = makePlanner(
+        new Map([
+          [11n, [node(101, 11)]],
+          [17n, [node(201, 17)]],
+        ]),
+      );
+      const descriptor = command(
+        SpatialSkeletonActions.mergeSkeletons,
+        "Merge skeletons",
+        {
+          kind: "merge",
+          options: {
+            firstNode: { nodeId: 101n, segmentId: 11n },
+            secondNode: { nodeId: 201n, segmentId: 17n },
+          },
+        },
+      );
+      const execute = planner.planIntent(descriptor, context(1, "execute"));
+      const semantic = execute.plan.semantic;
+      if (semantic.kind !== "merge")
+        throw new Error("Expected merge semantic.");
+      const inversePreview = {
+        kind: "unmerge",
+        mergedSegment: semantic.mergedSegment,
+        firstSegment: semantic.firstSegment,
+        secondSegment: semantic.secondSegment,
+        firstNode: semantic.firstNode,
+        secondNode: semantic.secondNode,
+        formerSecondTopology: [
+          { node: semantic.secondNode, parent: null, confidence: undefined },
+        ],
+      } as SpatialSkeletonEditInverseDelta;
+
+      const undo = planner.planIntent(
+        descriptor,
+        context(2, "undo", {
+          plan: execute.plan,
+          preview: execute.preview,
+          inversePreview,
+        }),
+      );
+
+      expect(undo.preview.uiHints).toMatchObject({
+        segmentVisibility: [
+          { segment: { stableId: "authority:11" }, visible: true },
+          {
+            segment: { stableId: "authority:17" },
+            visible: true,
+            unlessHiddenSegmentsDrawn: true,
+          },
+        ],
+        selectedNode: {
+          kind: "select",
+          node: { stableId: "authority:101" },
+          segment: { stableId: "authority:11" },
+        },
+      });
+
+      const redo = planner.planIntent(
+        descriptor,
+        context(3, "redo", {
+          plan: execute.plan,
+          preview: execute.preview,
+          inversePreview,
+        }),
+      );
+
+      expect(redo.preview.rollbackUiHints?.selectedNode).toMatchObject({
+        kind: "select",
+        node: { stableId: "authority:101" },
+        segment: { stableId: "authority:11" },
+      });
+    });
 
     it("after CATMAID reversed a merge, Undo splits at the original node and Redo merges in CATMAID's direction", () => {
       const { planner, identities } = makePlanner(

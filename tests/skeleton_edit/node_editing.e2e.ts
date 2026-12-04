@@ -423,7 +423,7 @@ test.describe("creation", () => {
         )!.skeletonId;
         expect(currentSegment).not.toBe(previousSegment);
         previousSegment = currentSegment;
-        await real.visibleCurrentSegments();
+        await real.visibleCurrentSegments({ hiddenSkeletonsOf: [middleId] });
         if (cycle === 0) {
           await ui.redo();
           await real.saved(merged);
@@ -500,7 +500,7 @@ test.describe("creation", () => {
       expect(transport.mutations.at(-1)!.body["t[0][0]"]).toBe(
         String(replacementId),
       );
-      await real.visibleCurrentSegments();
+      await real.visibleCurrentSegments({ hiddenSkeletonsOf: [middleId] });
     });
     await test.step("Description draft survives a new root's permanent ID", async () => {
       const mutationStart = transport.mutations.length;
@@ -607,7 +607,7 @@ test.describe("creation", () => {
       restored = remap(described, permanentId, finalId);
       await real.saved(restored);
     });
-    await real.reload(restored);
+    await real.reload(restored, { hiddenSkeletonsOf: [middleId] });
   });
 });
 

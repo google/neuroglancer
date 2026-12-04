@@ -45,6 +45,8 @@ for (const [operation, preset] of [
             );
       const movedId = operation === "Split" ? ids.Aside : ids.Bside;
       const radiusId = operation === "Split" ? ids.Atip : ids.Btip;
+      const splitOff = { hiddenSkeletonsOf: [ids.Amiddle] };
+      const restoredByUndo = { hiddenSkeletonsOf: [ids.Bside] };
       const initialSegment = real.initial.find(
         (node) => node.id === movedId,
       )!.skeletonId;
@@ -89,14 +91,16 @@ for (const [operation, preset] of [
       expect(moveRequest.forwarded).toBeGreaterThan(
         structuralRequest.acknowledged!,
       );
-      await real.visibleCurrentSegments();
+      await real.visibleCurrentSegments(operation === "Split" ? splitOff : {});
 
       // Undo the property and move first, then restore the complete original trees.
       for (const expected of [moved, topology, original]) {
         await ui.undo();
         await real.saved(expected);
       }
-      await real.visibleCurrentSegments();
+      await real.visibleCurrentSegments(
+        operation === "Merge" ? restoredByUndo : {},
+      );
       for (const expected of [topology, moved, edited]) {
         await ui.redo();
         await real.saved(expected);
@@ -116,8 +120,8 @@ for (const [operation, preset] of [
           (record) => record.endpoint === `treenode/${radiusId}/radius`,
         ),
       ).toHaveLength(3);
-      await real.visibleCurrentSegments();
-      await real.reload(edited);
+      await real.visibleCurrentSegments(operation === "Split" ? splitOff : {});
+      await real.reload(edited, operation === "Split" ? splitOff : {});
     });
   });
 }

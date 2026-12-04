@@ -192,6 +192,8 @@ export class SkeletonSourceConnection
       remapSegmentSet(set, hints.segmentIdRemappings);
     }
     for (const visibility of hints.segmentVisibility) {
+      if (visibility.unlessHiddenSegmentsDrawn && this.drawsHiddenSegments())
+        continue;
       const { segmentId } = visibility;
       group.visibleSegments.set(segmentId, visibility.visible);
       group.temporaryVisibleSegments.set(
@@ -213,6 +215,11 @@ export class SkeletonSourceConnection
     for (const segmentId of hints.retainSegmentIds) {
       overlaySegments.retain(segmentId);
     }
+  }
+
+  private drawsHiddenSegments() {
+    const skeletonLayer = this.getSpatiallyIndexedSkeletonLayer();
+    return (skeletonLayer?.displayState.hiddenObjectAlpha.value ?? 0) > 0;
   }
 
   private supportsAction(action: SpatialSkeletonAction) {

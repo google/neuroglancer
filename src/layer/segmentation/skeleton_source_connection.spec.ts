@@ -58,10 +58,16 @@ function makeEditableSource(
   };
 }
 
-function makeSkeletonLayer(editableSource: unknown) {
+function makeSkeletonLayer(
+  editableSource: unknown,
+  options: { hiddenObjectAlpha?: number } = {},
+) {
   return {
     editableSource,
     getNode: () => undefined,
+    displayState: {
+      hiddenObjectAlpha: new WatchableValue(options.hiddenObjectAlpha ?? 0.5),
+    },
   } as unknown as SpatiallyIndexedSkeletonLayer;
 }
 
@@ -319,6 +325,51 @@ describe("SkeletonSourceConnection", () => {
     expect(group.selectedSegments.has(9n)).toBe(true);
     expect(group.selectedSegments.has(5n)).toBe(false);
     expect(overlaySegments.remap).toHaveBeenCalledWith(new Map([[5n, 9n]]));
+  });
+
+  it("a split-off skeleton is not made visible or starred while hidden skeletons are drawn", () => {
+    const { connection, group } = makeConnection({
+      skeletonLayer: makeSkeletonLayer(undefined, { hiddenObjectAlpha: 0.3 }),
+    });
+
+    connection.applySpatialSkeletonPreviewUiHints(
+      makeHints({
+        segmentVisibility: [
+          {
+            segmentId: 24n,
+            visible: true,
+            unlessHiddenSegmentsDrawn: true,
+            deselect: false,
+          },
+        ],
+      }),
+    );
+
+    expect(group.visibleSegments.has(24n)).toBe(false);
+    expect(group.temporaryVisibleSegments.has(24n)).toBe(false);
+    expect(group.selectedSegments.has(24n)).toBe(false);
+  });
+
+  it("a split-off skeleton is made visible when hidden skeletons are not drawn, so it does not vanish", () => {
+    const { connection, group } = makeConnection({
+      skeletonLayer: makeSkeletonLayer(undefined, { hiddenObjectAlpha: 0 }),
+    });
+
+    connection.applySpatialSkeletonPreviewUiHints(
+      makeHints({
+        segmentVisibility: [
+          {
+            segmentId: 24n,
+            visible: true,
+            unlessHiddenSegmentsDrawn: true,
+            deselect: false,
+          },
+        ],
+      }),
+    );
+
+    expect(group.visibleSegments.has(24n)).toBe(true);
+    expect(group.temporaryVisibleSegments.has(24n)).toBe(true);
   });
 
   it("deleting the last node of a skeleton hides and deselects it", () => {

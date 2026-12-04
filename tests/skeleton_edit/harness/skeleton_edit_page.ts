@@ -234,6 +234,45 @@ export class SkeletonEditPage {
       .selectOption({ label: "None" });
   }
 
+  async toggleSegmentVisibility(segmentId: bigint) {
+    await this.selectLayer();
+    await this.page.getByText("Seg.", { exact: true }).click();
+    await this.page
+      .getByRole("textbox", { name: SEGMENT_INPUT, exact: true })
+      .fill(String(segmentId));
+    const entry = this.page
+      .locator(
+        `.neuroglancer-segment-list .neuroglancer-segment-list-entry[data-id="${segmentId}"]`,
+      )
+      .first();
+    await entry.hover();
+    await entry
+      .getByTitle("Toggle segment visibility", { exact: true })
+      .click();
+    await this.showSkeleton();
+  }
+
+  /** Only a drawn skeleton can be picked. */
+  async hoverSkeleton(node: { readonly position: ArrayLike<number> }) {
+    const camera = await this.page.evaluate(() => {
+      const viewer = (window as unknown as { viewer: Viewer }).viewer;
+      return {
+        position: [...viewer.position.value],
+        scale: viewer.crossSectionScale.value,
+      };
+    });
+    const center = await this.panelCenter();
+    await this.page.mouse.move(
+      center.x + (node.position[0] - camera.position[0]) / camera.scale,
+      center.y + (node.position[1] - camera.position[1]) / camera.scale,
+    );
+    return this.page.evaluate(
+      () =>
+        (window as unknown as { viewer: Viewer }).viewer.mouseState
+          .pickedSpatialSkeleton?.segmentId,
+    );
+  }
+
   async selectNode(id: bigint) {
     const [node] = await readGraph(this.page, [id], this.layerName);
     if (!node)

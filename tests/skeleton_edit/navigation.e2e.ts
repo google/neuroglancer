@@ -128,8 +128,8 @@ test("navigation and filters follow a pending Split through Undo, Redo and reloa
   await ui.redo();
   await real.saved(split);
   await splitNavigation();
-  await real.visibleCurrentSegments();
-  await real.reload(split);
+  await real.visibleCurrentSegments({ hiddenSkeletonsOf: [ids.Aside] });
+  await real.reload(split, { hiddenSkeletonsOf: [ids.Aside] });
   await splitNavigation();
   expect(transport.mutations.map((record) => record.endpoint)).toEqual([
     "skeleton/split",

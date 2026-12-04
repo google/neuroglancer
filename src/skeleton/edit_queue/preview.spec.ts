@@ -895,6 +895,48 @@ describe("SpatialSkeletonEditPreview", () => {
     expect(runtime.generation).toBe(1);
   });
 
+  it("a split-off skeleton to reveal reaches the layer under the ID it has on screen", () => {
+    const { state, segment, nodes, mappings, baseline } = fixture();
+    const applyHints = vi.fn();
+    const runtime = new SpatialSkeletonEditPreview(state, {
+      retainedHistoryWorkspace: baseline,
+      mappings,
+      uiHints: { apply: applyHints },
+    });
+    const downstreamSegment = spatialSkeletonStableSegment("split-output");
+    const exact = runtime.prepareExact(1, {
+      delta: {
+        kind: "split",
+        sourceSegment: segment,
+        downstreamSegment,
+        node: nodes.first,
+      },
+      provisionalBindings: { segments: [[downstreamSegment, 1002n]] },
+      uiHints: {
+        segmentVisibility: [
+          {
+            segment: downstreamSegment,
+            visible: true,
+            unlessHiddenSegmentsDrawn: true,
+          },
+        ],
+      },
+    });
+
+    runtime.publishExact(1, exact.preview);
+
+    expect(applyHints).toHaveBeenCalledWith(
+      expect.objectContaining({
+        segmentVisibility: [
+          expect.objectContaining({
+            segmentId: 1002n,
+            unlessHiddenSegmentsDrawn: true,
+          }),
+        ],
+      }),
+    );
+  });
+
   it("a rejected new node is deselected by the ID it had on screen", () => {
     const { state, mappings, baseline } = fixture();
     const applyHints = vi.fn();

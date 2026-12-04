@@ -103,7 +103,11 @@ for (const preset of ["chain", "branch"] as const)
       await gate.reached;
       await real.pending(split);
       await real.persisted(original, false);
-      expect((await ui.selected()).id).toBe(ids.Amiddle);
+      const cutNode = real.initial.find((node) => node.id === ids.Amiddle)!;
+      expect(await ui.selected()).toMatchObject({
+        id: cutNode.parentId,
+        skeletonId: real.initial[0].skeletonId,
+      });
       await ui.page.screenshot({
         path: testInfo.outputPath("split-partitions.png"),
       });
@@ -111,7 +115,7 @@ for (const preset of ["chain", "branch"] as const)
       let graph = await real.saved(split);
       let splitId = graph.find((node) => node.id === ids.Amiddle)!.skeletonId;
       expect(splitId).not.toBe(real.initial[0].skeletonId);
-      await real.visibleCurrentSegments();
+      await real.visibleCurrentSegments({ hiddenSkeletonsOf: [ids.Amiddle] });
       for (let cycle = 0; cycle < 2; ++cycle) {
         const join = transport.hold("skeleton/join");
         await ui.undo();
@@ -127,7 +131,7 @@ for (const preset of ["chain", "branch"] as const)
         const next = graph.find((node) => node.id === ids.Amiddle)!.skeletonId;
         expect(next).not.toBe(splitId);
         splitId = next;
-        await real.visibleCurrentSegments();
+        await real.visibleCurrentSegments({ hiddenSkeletonsOf: [ids.Amiddle] });
       }
       expect(transport.mutations.map((record) => record.endpoint)).toEqual([
         "skeleton/split",
@@ -136,7 +140,7 @@ for (const preset of ["chain", "branch"] as const)
         "skeleton/join",
         "skeleton/split",
       ]);
-      await real.reload(split);
+      await real.reload(split, { hiddenSkeletonsOf: [ids.Amiddle] });
     });
   });
 
@@ -242,13 +246,13 @@ test.describe("branched merge", () => {
       await real.pending(original);
       confidenceGate.release();
       const restored = await real.saved(original);
-      expect((await ui.selected()).id).toBe(ids.Bside);
+      expect((await ui.selected()).id).toBe(ids.Aside);
       const targetSkeleton = restored.find(
         (node) => node.id === ids.Broot,
       )!.skeletonId;
       expect(targetSkeleton).not.toBe(previousTargetSkeleton);
       previousTargetSkeleton = targetSkeleton;
-      await real.visibleCurrentSegments();
+      await real.visibleCurrentSegments({ hiddenSkeletonsOf: [ids.Bside] });
       if (cycle === 0) {
         await ui.redo();
         await real.saved(merged);
@@ -269,7 +273,7 @@ test.describe("branched merge", () => {
         .filter((record) => record.endpoint === "skeleton/reroot")
         .map((record) => record.body.treenode_id),
     ).toEqual([String(ids.Broot), String(ids.Broot)]);
-    await real.reload(original);
+    await real.reload(original, { hiddenSkeletonsOf: [ids.Bside] });
   });
 });
 
@@ -339,7 +343,7 @@ test("a Merge into a skeleton that is not loaded yet loads it before the preview
   await real.saved(merged);
   await ui.undo();
   await real.saved(original);
-  await real.reload(original);
+  await real.reload(original, { hiddenSkeletonsOf: [ids.Bmiddle] });
 });
 
 test.describe("branched reroot", () => {
@@ -432,8 +436,8 @@ test("skeletons and nodes with IDs above 2^32 keep their exact IDs through creat
     (node) => node.id === ids.Broot,
   )!.skeletonId;
   expect(splitSkeletonId).toBeGreaterThan(2n ** 32n);
-  await real.visibleCurrentSegments();
-  await real.reload(split);
+  await real.visibleCurrentSegments({ hiddenSkeletonsOf: [ids.Broot] });
+  await real.reload(split, { hiddenSkeletonsOf: [ids.Broot] });
 });
 
 test("hovering a hidden skeleton above 2^32 reports its exact skeleton and node", async ({

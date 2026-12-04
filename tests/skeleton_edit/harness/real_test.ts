@@ -350,11 +350,21 @@ export class RealSession {
     expect(this.transport.maxUnacknowledgedMutations).toBeLessThanOrEqual(1);
     return actual;
   }
-  async reload(expected: ModelNode[]) {
-    const saved = await this.api.snapshot();
-    await this.ui.reload([
-      ...new Set(saved.map((node) => BigInt(node.skeletonId))),
-    ]);
+  async reload(
+    expected: ModelNode[],
+    { hiddenSkeletonsOf = [] }: { hiddenSkeletonsOf?: bigint[] } = {},
+  ) {
+    const saved = (await this.api.snapshot()).map(viewerIds);
+    const hidden = skeletonsOf(saved, hiddenSkeletonsOf);
+    await this.ui.reload(
+      [...new Set(saved.map((node) => node.skeletonId))].filter(
+        (skeletonId) => !hidden.has(skeletonId),
+      ),
+    );
+    for (const skeletonId of hidden) {
+      await this.ui.toggleSegmentVisibility(skeletonId);
+      await this.ui.inspect(skeletonId);
+    }
     await this.persisted(expected);
     expect(await readQueue(this.ui.page)).toMatchObject({
       pending: false,
@@ -369,8 +379,11 @@ export class RealSession {
     await expect(this.ui.page.getByText(text, { exact: true })).toBeVisible();
     await this.ui.showSkeleton();
   }
-  async visibleCurrentSegments() {
-    const current = await this.api.snapshot();
+  async visibleCurrentSegments({
+    hiddenSkeletonsOf = [],
+  }: { hiddenSkeletonsOf?: bigint[] } = {}) {
+    const current = (await this.api.snapshot()).map(viewerIds);
+    const hidden = skeletonsOf(current, hiddenSkeletonsOf);
     const visible = await this.ui.page.evaluate(() => {
       const layer = (
         window as unknown as { viewer: Viewer }
@@ -381,11 +394,23 @@ export class RealSession {
       ];
     });
     expect(visible.sort(bigintCompare)).toEqual(
-      [...new Set(current.map((node) => BigInt(node.skeletonId)))].sort(
-        bigintCompare,
-      ),
+      [...new Set(current.map((node) => node.skeletonId))]
+        .filter((skeletonId) => !hidden.has(skeletonId))
+        .sort(bigintCompare),
     );
+    for (const nodeId of hiddenSkeletonsOf) {
+      const node = current.find(({ id }) => id === nodeId)!;
+      await expect
+        .poll(() => this.ui.hoverSkeleton(node))
+        .toBe(node.skeletonId);
+    }
   }
+}
+
+function skeletonsOf(nodes: ViewerTestNode[], nodeIds: bigint[]) {
+  return new Set(
+    nodeIds.map((nodeId) => nodes.find(({ id }) => id === nodeId)!.skeletonId),
+  );
 }
 
 export const test = base.extend<{

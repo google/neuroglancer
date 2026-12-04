@@ -274,18 +274,6 @@ async function readSegVisibilityState(page: Page) {
   });
 }
 
-async function toggleSegVisibility(ui: SkeletonEditPage, segmentId: string) {
-  const { page } = ui;
-  await page.getByText("Seg.", { exact: true }).click();
-  await page
-    .locator(`.neuroglancer-segment-list-entry[data-id="${segmentId}"]`)
-    .getByTitle("Toggle segment visibility", { exact: true })
-    .filter({ visible: true })
-    .first()
-    .click();
-  await ui.showSkeleton();
-}
-
 async function holdRejectedMutation(
   page: Page,
   path: string,
@@ -363,7 +351,7 @@ test("a rejected Merge keeps a hidden browse target hidden", async ({
 }) => {
   const ui = new SkeletonEditPage(page);
   await ui.open(server.sourceUrl, [10n, 20n], false, [2000, 2000, 1000], [10n]);
-  await toggleSegVisibility(ui, "20");
+  await ui.toggleSegmentVisibility(20n);
   const before = await readSegVisibilityState(page);
   expect(before).toEqual({ visible: ["10"], selected: ["10", "20"] });
   const saved = savedTopology(server);
@@ -397,7 +385,7 @@ test("a rejected Merge keeps a hidden browse target hidden", async ({
   );
   expect(await readSegVisibilityState(page)).toEqual(before);
 
-  await toggleSegVisibility(ui, "20");
+  await ui.toggleSegmentVisibility(20n);
   await ui.inspect(20n);
   await ui.merge(103n, 203n);
   await ui.waitSaved();
@@ -471,7 +459,6 @@ for (const [action, hiddenEntry] of [
   ["Undo", undefined],
   ["Undo", "merged survivor"],
   ["Redo", undefined],
-  ["Redo", "restored Seg entry"],
 ] as const) {
   const name =
     hiddenEntry === undefined
@@ -493,7 +480,7 @@ for (const [action, hiddenEntry] of [
         ? undefined
         : String((await readGraph(page, [203n]))[0].skeletonId);
     if (hiddenId !== undefined) {
-      await toggleSegVisibility(ui, hiddenId);
+      await ui.toggleSegmentVisibility(BigInt(hiddenId));
     }
     const before = await readSegVisibilityState(page);
     if (hiddenId !== undefined) {
@@ -515,11 +502,21 @@ for (const [action, hiddenEntry] of [
       await attempt();
       await received;
       const preview = await readSegVisibilityState(page);
-      const provisional = preview.visible.filter(
-        (id) => !savedSegmentIds.has(id),
-      );
-      expect(provisional).toHaveLength(1);
-      expect(preview.selected).toContain(provisional[0]);
+      if (action === "Undo") {
+        const [splitOff] = await readGraph(page, [203n]);
+        expect(savedSegmentIds).not.toContain(String(splitOff.skeletonId));
+        expect(preview.visible).not.toContain(String(splitOff.skeletonId));
+        expect(preview.selected).not.toContain(String(splitOff.skeletonId));
+        await expect
+          .poll(() => ui.hoverSkeleton(splitOff))
+          .toBe(splitOff.skeletonId);
+      } else {
+        const provisional = preview.visible.filter(
+          (id) => !savedSegmentIds.has(id),
+        );
+        expect(provisional).toHaveLength(1);
+        expect(preview.selected).toContain(provisional[0]);
+      }
     } finally {
       release();
     }
@@ -545,12 +542,15 @@ for (const [action, hiddenEntry] of [
         ? INITIAL_PARENTS
         : merged.map(({ id, parentId }) => [id, parentId]),
     );
-    const savedIds = [
+    const splitOffId = String((await readGraph(page, [203n]))[0].skeletonId);
+    const shownIds = [
       ...new Set(server.snapshot().map(({ skeletonId }) => String(skeletonId))),
-    ].sort();
+    ]
+      .filter((id) => action === "Redo" || id !== splitOffId)
+      .sort();
     expect(await readSegVisibilityState(page)).toEqual({
-      visible: savedIds,
-      selected: savedIds,
+      visible: shownIds,
+      selected: shownIds,
     });
   });
 }
@@ -644,9 +644,17 @@ test("merge through a non-root node restores the original root after repeated Un
       .map((entry) => entry.body.treenode_id),
   ).toEqual(["201", "201"]);
   const persisted = savedTopology(server);
-  await ui.reload([
-    ...new Set(server.snapshot().map((n) => BigInt(n.skeletonId))),
-  ]);
+  // Undo of a merge leaves the split-off skeleton hidden.
+  const splitOffId = BigInt(
+    server.snapshot().find((n) => n.id === 201)!.skeletonId,
+  );
+  await ui.reload(
+    [...new Set(server.snapshot().map((n) => BigInt(n.skeletonId)))].filter(
+      (id) => id !== splitOffId,
+    ),
+  );
+  await ui.toggleSegmentVisibility(splitOffId);
+  await ui.inspect(splitOffId);
   await expect
     .poll(async () => topology(await readGraph(page, IDS, "Skeletons", true)))
     .toEqual(persisted);
@@ -805,16 +813,33 @@ for (const kind of ["new root", "split"] as const) {
         }
       });
     } else {
+      // The merge must start on a visible skeleton.
+      await page.evaluate(() => {
+        const viewer = (window as unknown as { viewer: Viewer }).viewer;
+        const layer = viewer.layerManager.getLayerByName("Skeletons")!
+          .layer as SegmentationUserLayer;
+        layer.displayState.hiddenObjectAlpha.value = 0;
+      });
       await ui.split(102n);
     }
     await inputHeld.received;
-    const inputNodeId = await page.evaluate(() => {
-      const viewer = (window as unknown as { viewer: Viewer }).viewer;
-      const layer = viewer.layerManager.getLayerByName("Skeletons")!
-        .layer as SegmentationUserLayer;
-      return layer.skeletonNodeSelection.selected.value!.nodeId;
-    });
+    const inputNodeId =
+      kind === "split"
+        ? 102n
+        : await page.evaluate(() => {
+            const viewer = (window as unknown as { viewer: Viewer }).viewer;
+            const layer = viewer.layerManager.getLayerByName("Skeletons")!
+              .layer as SegmentationUserLayer;
+            return layer.skeletonNodeSelection.selected.value!.nodeId;
+          });
     const [source] = await readGraph(page, [inputNodeId]);
+    if (kind === "split") {
+      const splitOffId = String(source.skeletonId);
+      expect(await readSegVisibilityState(page)).toMatchObject({
+        visible: expect.arrayContaining([splitOffId]),
+        selected: expect.arrayContaining([splitOffId]),
+      });
+    }
     const [target] = await readGraph(page, [203n]);
     const center = await ui.panelCenter();
     const camera = await page.evaluate(() => {
@@ -976,9 +1001,17 @@ for (const secondDirectionAdjusted of [false, true]) {
     expect(
       (await readQueue(page)).recent.every(({ status }) => status === "saved"),
     ).toBe(true);
-    await ui.reload([
-      ...new Set(server.snapshot().map(({ skeletonId }) => BigInt(skeletonId))),
-    ]);
+    // Undo of a merge leaves the split-off skeleton hidden.
+    const splitOffId = BigInt(restoredSegmentIds[1]);
+    await ui.reload(
+      [
+        ...new Set(
+          server.snapshot().map(({ skeletonId }) => BigInt(skeletonId)),
+        ),
+      ].filter((id) => id !== splitOffId),
+    );
+    await ui.toggleSegmentVisibility(splitOffId);
+    await ui.inspect(splitOffId);
     await assertRestored();
   });
 }
