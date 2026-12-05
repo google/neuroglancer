@@ -70,25 +70,38 @@ it("uses the temporary default color opacity independently of normal off-opacity
     hasEquivalences: false,
     hasHighlightColor: false,
   } as Parameters<SegmentationRenderLayer["initializeShader"]>[2];
-  SegmentationRenderLayer.prototype.initializeShader.call(
-    layer,
-    sliceView,
-    shader,
-    parameters,
-    false,
-  );
-  expect(gl.uniform1f).toHaveBeenCalledWith("uNotSelectedAlpha", 1);
-
-  gl.uniform1f.mockClear();
-  displayState.useTempSegmentStatedColors2d.value = false;
-  displayState.tempSegmentDefaultColor2d.value = undefined;
-  displayState.notSelectedAlpha.value = 0.3;
-  SegmentationRenderLayer.prototype.initializeShader.call(
-    layer,
-    sliceView,
-    shader,
-    parameters,
-    false,
-  );
-  expect(gl.uniform1f).toHaveBeenCalledWith("uNotSelectedAlpha", 0.3);
+  for (const { temporaryColor, useTemporaryColors, expectedAlpha } of [
+    {
+      temporaryColor: [0, 0, 0, 0.5],
+      useTemporaryColors: true,
+      expectedAlpha: 1,
+    },
+    {
+      temporaryColor: [0, 0, 0, 0.5],
+      useTemporaryColors: false,
+      expectedAlpha: 1,
+    },
+    { temporaryColor: undefined, useTemporaryColors: true, expectedAlpha: 0.3 },
+    {
+      temporaryColor: undefined,
+      useTemporaryColors: false,
+      expectedAlpha: 0.3,
+    },
+  ]) {
+    gl.uniform1f.mockClear();
+    displayState.useTempSegmentStatedColors2d.value = useTemporaryColors;
+    displayState.tempSegmentDefaultColor2d.value = temporaryColor;
+    displayState.notSelectedAlpha.value = 0.3;
+    SegmentationRenderLayer.prototype.initializeShader.call(
+      layer,
+      sliceView,
+      shader,
+      parameters,
+      false,
+    );
+    expect(gl.uniform1f).toHaveBeenCalledWith(
+      "uNotSelectedAlpha",
+      expectedAlpha,
+    );
+  }
 });

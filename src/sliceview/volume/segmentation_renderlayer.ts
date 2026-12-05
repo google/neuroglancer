@@ -402,7 +402,7 @@ uint64_t getMappedObjectId(uint64_t value) {
     // The temporary default color already defines the mask opacity.
     gl.uniform1f(
       shader.uniform("uNotSelectedAlpha"),
-      useTempSegmentStatedColors2d && tempSegmentDefaultColor2d !== undefined
+      tempSegmentDefaultColor2d !== undefined
         ? 1
         : displayState.notSelectedAlpha.value,
     );
