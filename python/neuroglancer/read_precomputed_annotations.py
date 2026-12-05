@@ -105,12 +105,13 @@ class AnnotationMap(typing.Generic[K, V]):
                 read_result = future.result()
                 if read_result.state != "value":
                     promise.set_result(None)
+                    return
                 promise.set_result(self._value_decoder(key, read_result.value))
             except Exception as e:
                 promise.set_exception(e)
 
         self._kvstore.read(
-            self._key_encoder(key), staleness_bound=self.staleness_bound
+            self._key_encoder(key), staleness_bound=self.staleness_bound, batch=batch
         ).add_done_callback(done_callback)
         return future
 
@@ -379,7 +380,7 @@ class AnnotationReader:
             staleness_bound = time.time()
         self.staleness_bound = staleness_bound
         self.by_id = self._get_child_uint64_map(
-            self.metadata["by_id"], self._decode_single_annotation
+            self.metadata.get("by_id"), self._decode_single_annotation
         )
 
         self.coordinate_space = coordinate_space.CoordinateSpace(

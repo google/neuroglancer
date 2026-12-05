@@ -1585,7 +1585,7 @@ class Layers:
             if isinstance(k, slice):
                 values = []
                 for x in typing.cast(collections.abc.Iterable[ManagedLayer], v):
-                    if not isinstance(v, ManagedLayer):
+                    if not isinstance(x, ManagedLayer):
                         raise TypeError
                     values.append(x)
                 self._layers[k] = values
