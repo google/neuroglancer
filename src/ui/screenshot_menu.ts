@@ -67,7 +67,7 @@ const TOOLTIPS = {
   orthographicSettingsTooltip:
     "In the main viewer, press 'o' to toggle between perspective and orthographic views.",
   layerDataTooltip:
-    "Voxel size at the finest loaded resolution, measured in viewer coordinate space. This covers 2D image and segmentation slices and 3D volume renderings.",
+    "Voxel size at the finest loaded resolution, measured in viewer coordinate space. The table shows 2D image and segmentation slices and 3D volume renderings.",
   scaleFactorHelpTooltip:
     "Adjusting the scale will zoom out 2D cross-section panels by that factor unless the box is ticked to keep the slice FOV fixed with scale changes. 3D panels always have fixed FOV regardless of the scale factor.",
   panelScaleTooltip:
@@ -710,7 +710,6 @@ export class ScreenshotDialog extends FramedDialog {
     const headerRow = resolutionTable.createTHead().insertRow();
     const keyHeader = document.createElement("th");
     keyHeader.textContent = LAYER_TABLE_HEADER_STRINGS.name;
-    keyHeader.appendChild(this.helpTooltips.layerDataTooltip);
 
     headerRow.appendChild(keyHeader);
     const typeHeader = document.createElement("th");
@@ -718,6 +717,7 @@ export class ScreenshotDialog extends FramedDialog {
     headerRow.appendChild(typeHeader);
     const valueHeader = document.createElement("th");
     valueHeader.textContent = LAYER_TABLE_HEADER_STRINGS.resolution;
+    valueHeader.appendChild(this.helpTooltips.layerDataTooltip);
     headerRow.appendChild(valueHeader);
     return resolutionTable;
   }
