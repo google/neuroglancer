@@ -15,12 +15,26 @@
  */
 
 import { expect, it } from "vitest";
-import { validateDimensionNames } from "#src/coordinate_transform.js";
+import {
+  coordinateSpaceFromJson,
+  coordinateSpaceToJson,
+  makeCoordinateSpace,
+  validateDimensionNames,
+} from "#src/coordinate_transform.js";
 import { getNormalizedDimensionNames } from "#src/datasource/zarr/dimension_names.js";
 
 it("normalizes xarray names and preserves explicit names when generated names collide", () => {
   const names = getNormalizedDimensionNames(
-    ["xpix [µm]", "xpix", "planes", "µm", "d3", "planes1", "planes"],
+    [
+      "xpix [µm]",
+      "xpix",
+      "planes",
+      "µm",
+      "d3",
+      "planes1",
+      "planes",
+      "xpix [nm]",
+    ],
     2,
   );
   expect(names).toEqual([
@@ -31,13 +45,22 @@ it("normalizes xarray names and preserves explicit names when generated names co
     "d3",
     "planes1",
     "planes2",
+    "xpix2",
   ]);
   expect(validateDimensionNames(names)).toBe(true);
+  const space = makeCoordinateSpace({
+    names,
+    scales: Float64Array.from(names, () => 1),
+    units: names.map(() => ""),
+  });
+  expect(coordinateSpaceFromJson(coordinateSpaceToJson(space)).names).toEqual(
+    names,
+  );
 });
 
 it("retains Zarr v3 unnamed defaults and Neuroglancer dimension suffixes", () => {
   const names = getNormalizedDimensionNames(
-    [null, "axis'", "axis'", "c^", "c^"],
+    [null, "axis'", "axis'", "c^", "c^ [µm]"],
     3,
   );
   expect(names).toEqual(["dim_0", "axis'", "axis1'", "c^", "c1^"]);

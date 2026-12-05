@@ -35,7 +35,9 @@ export function getNormalizedDimensionNames(
 
   return names.map((name, i) => {
     const isExplicit = name !== null && explicitNames.has(name);
-    const base = isExplicit ? name : name?.match(/^[a-zA-Z][a-zA-Z_0-9]*/)?.[0];
+    const base = isExplicit
+      ? name
+      : name?.match(/^[a-zA-Z][a-zA-Z_0-9]*['^]?/)?.[0];
     if (base === undefined) {
       let j = i;
       while (true) {
