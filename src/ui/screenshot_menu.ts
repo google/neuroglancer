@@ -59,7 +59,7 @@ const PANEL_TABLE_HEADER_STRINGS = {
 const LAYER_TABLE_HEADER_STRINGS = {
   name: "Layer name",
   type: "Data type",
-  resolution: "Physical voxel resolution",
+  resolution: "Loaded voxel size",
 };
 const TOOLTIPS = {
   generalSettingsTooltip:
@@ -67,7 +67,7 @@ const TOOLTIPS = {
   orthographicSettingsTooltip:
     "In the main viewer, press 'o' to toggle between perspective and orthographic views.",
   layerDataTooltip:
-    "The highest loaded resolution of 2D image slices, 3D volume renderings, and 2D segmentation slices are shown here. Other layers are not shown.",
+    "Voxel size at the finest loaded resolution, measured in viewer coordinate space. This covers 2D image and segmentation slices and 3D volume renderings.",
   scaleFactorHelpTooltip:
     "Adjusting the scale will zoom out 2D cross-section panels by that factor unless the box is ticked to keep the slice FOV fixed with scale changes. 3D panels always have fixed FOV regardless of the scale factor.",
   panelScaleTooltip:
