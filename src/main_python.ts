@@ -113,7 +113,9 @@ function makeTrackableBasedSourceGenerationHandler(
 }
 
 const configState = new CompoundTrackable();
-const client = new Client();
+const traceOptions = new URLSearchParams(location.search);
+const traceVolumes = traceOptions.get("traceVolumes") === "1";
+const client = new Client(traceVolumes);
 
 const credentialsManager = new PythonCredentialsManager(client);
 
@@ -142,12 +144,11 @@ configState.add("actions", remoteActionHandler.actionSet);
 
 configState.add("statusMessages", new TrackableBasedStatusMessages());
 
-const traceScreenshots =
-  new URLSearchParams(location.search).get("traceScreenshots") === "1";
+const traceScreenshots = traceOptions.get("traceScreenshots") === "1";
 const screenshotHandler = new ScreenshotHandler(viewer, traceScreenshots);
 configState.add("screenshot", screenshotHandler.requestState);
 
-const volumeHandler = new VolumeRequestHandler(viewer);
+const volumeHandler = new VolumeRequestHandler(viewer, traceVolumes);
 configState.add("volumeRequests", volumeHandler.requestState);
 
 let sharedState: Trackable | undefined = viewer.state;

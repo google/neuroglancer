@@ -373,10 +373,14 @@ export class VolumeRequestHandler extends RefCounted {
   >();
 
   private alreadyHandledRequests = new Map<string, AbortController>();
+  private tracedWaitingRequests = new Set<string>();
   private debouncedMaybeHandleRequests = this.registerCancellable(
     debounce(() => this.maybeHandleRequests(), 0),
   );
-  constructor(public viewer: Viewer) {
+  constructor(
+    public viewer: Viewer,
+    private traceVolumes = false,
+  ) {
     super();
     this.registerDisposer(
       viewer.layerManager.layersChanged.add(this.debouncedMaybeHandleRequests),
@@ -388,28 +392,51 @@ export class VolumeRequestHandler extends RefCounted {
 
   private maybeHandleRequests() {
     const currentRequests = this.requestState.value;
-    if (currentRequests.length === 0) return;
+    if (currentRequests.length === 0) {
+      this.tracedWaitingRequests.clear();
+      return;
+    }
     const seenRequests = new Set<string>();
-    const { alreadyHandledRequests } = this;
-    for (const request of this.requestState.value) {
+    const { alreadyHandledRequests, tracedWaitingRequests } = this;
+    for (const request of currentRequests) {
       const { id } = request;
       seenRequests.add(id);
       if (alreadyHandledRequests.has(id)) continue;
+      const traceRequest = this.traceVolumes && !tracedWaitingRequests.has(id);
+      if (traceRequest) {
+        console.info(
+          `[volume-trace] browser received ${request.kind === RequestKind.VOLUME_INFO ? "info" : "chunk"} id=${id}`,
+        );
+      }
       const abortController = new AbortController();
       try {
         if (!this.maybeHandleRequest(request, abortController.signal)) {
+          if (traceRequest) {
+            console.info(`[volume-trace] browser waiting for layer id=${id}`);
+            tracedWaitingRequests.add(id);
+          }
           continue;
         }
       } catch (e) {
+        if (this.traceVolumes) {
+          console.error(
+            `[volume-trace] browser request setup failed id=${id}`,
+            e,
+          );
+        }
         if (request.kind === RequestKind.VOLUME_INFO) {
           this.sendVolumeInfoResponseRequested.dispatch(request.id, {
             error: e.message,
           });
         }
       }
+      tracedWaitingRequests.delete(id);
       alreadyHandledRequests.set(id, abortController);
     }
 
+    for (const id of tracedWaitingRequests) {
+      if (!seenRequests.has(id)) tracedWaitingRequests.delete(id);
+    }
     for (const [requestId, abortController] of alreadyHandledRequests) {
       if (!seenRequests.has(requestId)) {
         abortController.abort();
@@ -563,6 +590,11 @@ export class VolumeRequestHandler extends RefCounted {
     (async () => {
       let response;
       try {
+        if (this.traceVolumes) {
+          console.info(
+            `[volume-trace] browser fetch chunk id=${request.id} position=${request.chunkGridPosition.join(",")}`,
+          );
+        }
         response = await source.chunkSource.fetchChunk(
           chunkGridPosition,
           (chunk: UncompressedVolumeChunk) => {
@@ -588,7 +620,16 @@ export class VolumeRequestHandler extends RefCounted {
           },
           { signal },
         );
+        if (this.traceVolumes) {
+          console.info(`[volume-trace] browser fetched chunk id=${request.id}`);
+        }
       } catch (e) {
+        if (this.traceVolumes) {
+          console.error(
+            `[volume-trace] browser chunk fetch failed id=${request.id}`,
+            e,
+          );
+        }
         response = { error: e.message };
       }
       this.sendVolumeChunkResponseRequested.dispatch(request.id, response);

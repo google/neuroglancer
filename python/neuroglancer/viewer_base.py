@@ -83,6 +83,7 @@ class LocalVolumeManager(trackable_state.ChangeNotifier):
 
 class ViewerCommonBase:
     _trace_screenshots = False
+    _trace_volume_requests = False
 
     def __init__(
         self, token: str | None = None, allow_credentials: bool | None = None
@@ -267,6 +268,10 @@ class ViewerCommonBase:
             return
         callback[1](s.screenshot_statistics)
 
+    def _trace_volume_request(self, request_id: str, event: str) -> None:
+        if self._trace_volume_requests:
+            print(f"[volume-trace] python {event} id={request_id}", flush=True)
+
     def volume_info(
         self,
         layer: str,
@@ -288,6 +293,7 @@ class ViewerCommonBase:
             )
 
         try:
+            self._trace_volume_request(request_id, "enqueue info")
             self.config_state.retry_txn(add_request, lock=True)
         except:
             self._volume_info_promises.pop(request_id, None)
@@ -385,6 +391,10 @@ class ViewerCommonBase:
             )
 
         try:
+            if self._trace_volume_requests:
+                self._trace_volume_request(
+                    request_id, f"enqueue chunk position={list(chunk_grid_position)}"
+                )
             self.config_state.retry_txn(add_request, lock=True)
         except:
             self._volume_chunk_promises.pop(request_id, None)
@@ -392,6 +402,8 @@ class ViewerCommonBase:
         return future
 
     def _handle_volume_info_reply(self, request_id, reply):
+        self._trace_volume_request(request_id, "handle info reply")
+
         def remove_request(s):
             s.volume_requests = [r for r in s.volume_requests if r.id != request_id]
 
@@ -408,6 +420,8 @@ class ViewerCommonBase:
             promise.set_result(viewer_config_state.VolumeInfo(reply))
 
     def _handle_volume_chunk_reply(self, request_id, params, data):
+        self._trace_volume_request(request_id, "handle chunk reply")
+
         def remove_request(s):
             s.volume_requests = [r for r in s.volume_requests if r.id != request_id]
 
@@ -433,6 +447,7 @@ class ViewerCommonBase:
         else:
             array = array.reshape(shape[::-1])
         array = array.transpose(inverse_order)
+        self._trace_volume_request(request_id, "resolve chunk")
         promise.set_result(array)
 
     def _handle_volumes_changed(self):

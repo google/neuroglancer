@@ -226,6 +226,7 @@ class VolumeInfoResponseHandler(BaseRequestHandler):
             return
 
         info = json.loads(self.request.body)
+        viewer._trace_volume_request(request_id, "HTTP info reply received")
         self.server.loop.call_soon(viewer._handle_volume_info_reply, request_id, info)
         self.finish("")
 
@@ -239,6 +240,7 @@ class VolumeChunkResponseHandler(BaseRequestHandler):
 
         params = json.loads(self.get_argument("p"))
         data = self.request.body
+        viewer._trace_volume_request(request_id, "HTTP chunk reply received")
         self.server.loop.call_soon(
             viewer._handle_volume_chunk_reply, request_id, params, data
         )
@@ -246,12 +248,21 @@ class VolumeChunkResponseHandler(BaseRequestHandler):
 
 
 class EventStreamStateWatcher:
-    def __init__(self, key: str, client_id: str, state, last_generation: str, wake_up):
+    def __init__(
+        self,
+        key: str,
+        client_id: str,
+        state,
+        last_generation: str,
+        wake_up,
+        trace_volumes: bool = False,
+    ):
         self.key = key
         self.state = state
         self.last_generation = last_generation
         self._wake_up = wake_up
         self._client_id = client_id
+        self._trace_volumes = trace_volumes
         state.add_changed_callback(wake_up)
 
     def unregister(self):
@@ -266,6 +277,12 @@ class EventStreamStateWatcher:
         self.last_generation = generation
         msg = {"k": self.key, "s": raw_state, "g": generation}
         handler.write(f"data: {encode_json(msg)}\n\n")
+        if self._trace_volumes and (requests := raw_state.get("volumeRequests")):
+            ids = ",".join(request["id"] for request in requests)
+            print(
+                f"[volume-trace] python config event queued generation={generation} ids={ids}",
+                flush=True,
+            )
         if debug:
             print(f"data: {encode_json(msg)}\n\n")
         return True
@@ -300,6 +317,7 @@ class EventStreamHandler(BaseRequestHandler):
                     client_id=client_id,
                     wake_up=self._wake_up,
                     last_generation=last_generation,
+                    trace_volumes=key == "c" and viewer._trace_volume_requests,
                 )
             )
 

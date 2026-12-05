@@ -270,6 +270,8 @@ export class Client {
   urls = getServerUrls();
   clientId = getRandomHexString();
 
+  constructor(private traceVolumes = false) {}
+
   sendActionNotification(action: string, state: any) {
     fetch(this.urls.action, {
       method: "POST",
@@ -278,19 +280,42 @@ export class Client {
   }
 
   sendVolumeInfoNotification(requestId: string, info: any) {
-    fetch(`${this.urls.volumeInfo}/${requestId}/info`, {
-      method: "POST",
-      body: JSON.stringify(info, bigintToStringJsonReplacer),
-    });
+    this.postVolumeReply(
+      requestId,
+      `${this.urls.volumeInfo}/${requestId}/info`,
+      JSON.stringify(info, bigintToStringJsonReplacer),
+    );
   }
 
   sendVolumeChunkNotification(requestId: string, info: any) {
     const { data, ...params } = info;
-    fetch(
+    this.postVolumeReply(
+      requestId,
       `${this.urls.volumeInfo}/${requestId}/chunk?p=${encodeURIComponent(
         JSON.stringify(params, bigintToStringJsonReplacer),
       )}`,
-      { method: "POST", body: data },
+      data,
+    );
+  }
+
+  private postVolumeReply(requestId: string, url: string, body?: BodyInit) {
+    if (this.traceVolumes) {
+      console.info(`[volume-trace] browser reply POST id=${requestId}`);
+    }
+    const response = fetch(url, { method: "POST", body });
+    if (!this.traceVolumes) return;
+    response.then(
+      ({ status }) => {
+        console.info(
+          `[volume-trace] browser reply POST id=${requestId} status=${status}`,
+        );
+      },
+      (error) => {
+        console.error(
+          `[volume-trace] browser reply POST failed id=${requestId}`,
+          error,
+        );
+      },
     );
   }
 }

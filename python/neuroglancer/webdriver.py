@@ -247,8 +247,11 @@ class Webdriver(WebdriverBase):
         url = self.viewer.get_viewer_url()
         if self.debug:
             self.viewer._trace_screenshots = True
+            self.viewer._trace_volume_requests = True
             parts = urlsplit(url)
-            query = "&".join(filter(None, (parts.query, "traceScreenshots=1")))
+            query = "&".join(
+                filter(None, (parts.query, "traceScreenshots=1", "traceVolumes=1"))
+            )
             url = parts._replace(query=query).geturl()
         self.driver.get(url)
 
