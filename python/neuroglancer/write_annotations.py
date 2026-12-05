@@ -67,8 +67,7 @@ AnnotationType = Literal[
 def _get_dtype_for_geometry(annotation_type: AnnotationType, rank: int):
     geometry_size = rank if annotation_type == "point" else 2 * rank
     if annotation_type == "polyline":
-        num_points = [("num_points", "<u4")]
-        return [num_points]
+        return [("num_points", "<u4")]
     return [("geometry", "<f4", geometry_size)]
 
 
@@ -160,13 +159,13 @@ class AnnotationWriter:
             annotation_size: The number of points in the polyline. Optional.
         """
         if self.annotation_type == "polyline" and annotation_size is not None:
-            geometry = ("geometry", "<f4", annotation_size)
+            geometry = ("geometry", "<f4", annotation_size * self.rank)
             num_points = ("num_points", "<u4")
             return np.dtype(
                 [num_points, geometry]
                 + _get_dtype_for_properties(self.properties_sorted)
             )
-        return self._dtype
+        return np.dtype(self._dtype)
 
     def add_point(self, point: Sequence[float], id: int | None = None, **kwargs):
         if self.annotation_type != "point":
@@ -219,7 +218,20 @@ class AnnotationWriter:
             raise ValueError(
                 f"Expected annotation type ellipsoid, but received: {self.annotation_type}"
             )
-        self._add_two_point_obj(center, radii, id, **kwargs)
+        if len(center) != self.coordinate_space.rank:
+            raise ValueError(
+                f"Expected center to have length {self.coordinate_space.rank}, but received: {len(center)}"
+            )
+        if len(radii) != self.coordinate_space.rank:
+            raise ValueError(
+                f"Expected radii to have length {self.coordinate_space.rank}, but received: {len(radii)}"
+            )
+        center_arr = np.asarray(center)
+        radii_arr = np.asarray(radii)
+        self.lower_bound = np.minimum(self.lower_bound, center_arr - radii_arr)
+        self.upper_bound = np.maximum(self.upper_bound, center_arr + radii_arr)
+        coords = np.concatenate((center, radii))
+        self._add_obj(cast(Sequence[float], coords), id, **kwargs)
 
     def add_polyline(
         self,
@@ -256,16 +268,17 @@ class AnnotationWriter:
                 f"Expected coordinates to have length {self.coordinate_space.rank}, but received: {len(point_b)}"
             )
 
-        self.lower_bound = np.minimum(self.lower_bound, point_a)
-        self.upper_bound = np.maximum(self.upper_bound, point_b)
+        self.lower_bound = np.minimum(self.lower_bound, np.minimum(point_a, point_b))
+        self.upper_bound = np.maximum(self.upper_bound, np.maximum(point_a, point_b))
         coords = np.concatenate((point_a, point_b))
         self._add_obj(cast(Sequence[float], coords), id, **kwargs)
 
     def _add_obj(self, coords: Sequence[float], id: int | None, **kwargs):
         # We need to save the number of points
-        encoded = np.zeros(shape=(), dtype=self.get_dtype(len(coords)))
+        num_points = len(coords) // self.rank
+        encoded = np.zeros(shape=(), dtype=self.get_dtype(num_points))
         if self.annotation_type == "polyline":
-            encoded[()]["num_points"] = len(coords) // self.rank  # type: ignore[call-overload]
+            encoded[()]["num_points"] = num_points  # type: ignore[call-overload]
         encoded[()]["geometry"] = coords  # type: ignore[call-overload]
 
         for i, p in enumerate(self.properties_sorted):

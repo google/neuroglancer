@@ -130,12 +130,36 @@ def test_get_within_spatial_bounds_ellipsoid(tmp_path: pathlib.Path):
     writer = write_annotations.AnnotationWriter(
         coordinate_space=_coordinate_space(), annotation_type="ellipsoid"
     )
-    writer.add_ellipsoid([5, 5, 5], [20, 20, 20], id=0)
+    writer.add_ellipsoid([50, 50, 50], [20, 20, 20], id=0)
     writer.write(tmp_path)
 
     reader = _open_reader(tmp_path)
+    assert reader.lower_bound == (30.0, 30.0, 30.0)
+    assert reader.upper_bound == (70.0, 70.0, 70.0)
     # The query box lies within `[center - radii, center + radii]`.
     result = reader.get_within_spatial_bounds(
-        lower_bound=[6, 6, 6], upper_bound=[8, 8, 8]
+        lower_bound=[60, 60, 60], upper_bound=[65, 65, 65]
     )
     assert [a.id for a in result] == ["0"]
+
+
+def test_annotation_map_get_missing_and_optional_by_id(tmp_path: pathlib.Path):
+    import json
+
+    writer = write_annotations.AnnotationWriter(
+        coordinate_space=_coordinate_space(), annotation_type="point"
+    )
+    writer.add_point([1, 2, 3], id=1)
+    writer.write(tmp_path)
+
+    reader = _open_reader(tmp_path)
+    assert reader.by_id.get(999).result() is None
+
+    # Verify optional by_id metadata field.
+    info_path = tmp_path / "info"
+    info = json.loads(info_path.read_text())
+    del info["by_id"]
+    info_path.write_text(json.dumps(info))
+    reader_without_by_id = _open_reader(tmp_path)
+    assert reader_without_by_id.by_id is None
+    assert [a.id for a in reader_without_by_id.get_within_spatial_bounds()] == ["1"]

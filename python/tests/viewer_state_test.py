@@ -101,6 +101,12 @@ def test_layers():
     ]
 
     layers_rw = viewer_state.Layers(layer_json)
+    layers_rw[0:1] = [viewer_state.ManagedLayer("c", viewer_state.ImageLayer())]
+    assert [layer.name for layer in layers_rw] == ["c", "b"]
+    with pytest.raises(TypeError):
+        layers_rw[0:1] = ["not_a_layer"]  # type: ignore[list-item]
+
+    layers_rw = viewer_state.Layers(layer_json)
     del layers_rw[:]
     assert layers_rw.to_json() == []
 
