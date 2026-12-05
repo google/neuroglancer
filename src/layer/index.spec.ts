@@ -27,6 +27,7 @@ it("keeps visible render layers in layer-manager order after visibility changes 
   const manager = new LayerManager();
   const bottom = new VisibilityTrackedRenderLayer();
   const top = new VisibilityTrackedRenderLayer();
+  const attachTop = vi.spyOn(top, "attach");
   let visible = [bottom, top];
   manager.readyRenderLayers = function* () {
     yield* visible;
@@ -58,6 +59,7 @@ it("keeps visible render layers in layer-manager order after visibility changes 
   manager.layersChanged.dispatch();
   expect(layers()).toEqual([top, bottom]);
   expect(attach).toHaveBeenCalledTimes(3);
+  expect(attachTop).toHaveBeenCalledTimes(1);
   tracker.dispose();
   manager.dispose();
   bottom.dispose();
