@@ -21,8 +21,8 @@
  * The module has no imports and a plain C ABI: `wf_alloc` / `wf_free`,
  * `wf_decode(cfg, cfg_len, buf, buf_len, shape, rank, dtype, out)` returning
  * 0 or an error status with the message at `wf_error_ptr` / `wf_error_len`.
- * Taken from the published npm package `@alleninstitute/warpsz` (0.1.2); update
- * with `fetch_wasm.sh [VERSION]`.
+ * The module comes from the npm package `@alleninstitute/warpsz` (a dependency
+ * in package.json); the bundler copies it out of node_modules.
  */
 
 interface WarpSZExports {
@@ -140,7 +140,7 @@ let decoderPromise: Promise<WarpSZDecoder> | undefined;
 export function getWarpSZDecoder(): Promise<WarpSZDecoder> {
   if (decoderPromise === undefined) {
     decoderPromise = WarpSZDecoder.instantiate(
-      fetch(new URL("./warpsz.wasm", import.meta.url)),
+      fetch(new URL("@alleninstitute/warpsz/warpsz.wasm", import.meta.url)),
     );
   }
   return decoderPromise;
