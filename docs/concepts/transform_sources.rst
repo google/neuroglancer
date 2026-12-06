@@ -508,7 +508,8 @@ Neuroglancer derives it:
 - **Found through the pyramid.** Those stored chunks are found by walking the
   stored field's levels from the coarsest down: a coarse cell maps within the
   range of its corner displacements, plus how far the finest level can be from
-  that level's interpolation. ``attributes.warpfield.levels[].interpolation_error.max``
+  that level's interpolation. ``attributes.warpsz.levels[].interpolation_error.max``
+  (``attributes.warpfield`` in fields written before the codec was renamed)
   (with the codec ``error_bound``) gives that exactly. Without it, each level is
   assumed to be within one of its samples, and the layer says so: where a field
   deviates more (tears, folds), the inverse may then have small gaps.

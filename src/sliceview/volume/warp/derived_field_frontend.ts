@@ -376,7 +376,7 @@ export function derivedFieldWarnings(
         `${assumed.join(", ")}, so its inverse is derived assuming each is ` +
         "within one of its samples of the finest level. Where the field " +
         "deviates more (tears, folds), the inverse may have small gaps. " +
-        "attributes.warpfield.levels[].interpolation_error.max makes it exact.",
+        "attributes.warpsz.levels[].interpolation_error.max makes it exact.",
     );
   }
   if (derived.levels.length === 1) {

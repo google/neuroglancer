@@ -14,15 +14,12 @@
  * limitations under the License.
  */
 
-import { decodeWarpfield } from "#src/async_computation/decode_warpfield_request.js";
+import { decodeWarpSZ } from "#src/async_computation/decode_warpsz_request.js";
 import { registerAsyncComputation } from "#src/async_computation/handler.js";
-import { getWarpfieldDecoder } from "#src/datasource/zarr/codec/warpfield/wasm.js";
+import { getWarpSZDecoder } from "#src/datasource/zarr/codec/warpsz/wasm.js";
 
-registerAsyncComputation(
-  decodeWarpfield,
-  async (data, shape, configuration) => {
-    const decoder = await getWarpfieldDecoder();
-    const result = decoder.decode(data, shape, configuration.json);
-    return { value: result, transfer: [result.buffer] };
-  },
-);
+registerAsyncComputation(decodeWarpSZ, async (data, shape, configuration) => {
+  const decoder = await getWarpSZDecoder();
+  const result = decoder.decode(data, shape, configuration.json);
+  return { value: result, transfer: [result.buffer] };
+});

@@ -14,29 +14,32 @@
  * limitations under the License.
  */
 
-import { decodeWarpfield } from "#src/async_computation/decode_warpfield_request.js";
+import { decodeWarpSZ } from "#src/async_computation/decode_warpsz_request.js";
 import { requestAsyncComputation } from "#src/async_computation/request.js";
 import { registerCodec } from "#src/datasource/zarr/codec/decode.js";
 import type { CodecArrayInfo } from "#src/datasource/zarr/codec/index.js";
 import { CodecKind } from "#src/datasource/zarr/codec/index.js";
-import type { Configuration } from "#src/datasource/zarr/codec/warpfield/resolve.js";
+import { CODEC_NAMES } from "#src/datasource/zarr/codec/warpsz/config.js";
+import type { Configuration } from "#src/datasource/zarr/codec/warpsz/resolve.js";
 
-registerCodec({
-  name: "warpfield",
-  kind: CodecKind.arrayToBytes,
-  async decode(
-    configuration: Configuration,
-    decodedArrayInfo: CodecArrayInfo,
-    encoded,
-    signal: AbortSignal,
-  ) {
-    return await requestAsyncComputation(
-      decodeWarpfield,
-      signal,
-      [encoded.buffer],
+for (const name of CODEC_NAMES) {
+  registerCodec({
+    name,
+    kind: CodecKind.arrayToBytes,
+    async decode(
+      configuration: Configuration,
+      decodedArrayInfo: CodecArrayInfo,
       encoded,
-      Array.from(decodedArrayInfo.chunkShape),
-      configuration,
-    );
-  },
-});
+      signal: AbortSignal,
+    ) {
+      return await requestAsyncComputation(
+        decodeWarpSZ,
+        signal,
+        [encoded.buffer],
+        encoded,
+        Array.from(decodedArrayInfo.chunkShape),
+        configuration,
+      );
+    },
+  });
+}

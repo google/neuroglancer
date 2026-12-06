@@ -15,13 +15,13 @@
  */
 
 import { asyncComputation } from "#src/async_computation/index.js";
-import type { WarpfieldConfiguration } from "#src/datasource/zarr/codec/warpfield/config.js";
+import type { WarpSZConfiguration } from "#src/datasource/zarr/codec/warpsz/config.js";
 
-export const decodeWarpfield =
+export const decodeWarpSZ =
   asyncComputation<
     (
       data: Uint8Array<ArrayBuffer>,
       shape: number[],
-      configuration: WarpfieldConfiguration,
+      configuration: WarpSZConfiguration,
     ) => Float32Array<ArrayBuffer>
-  >("decodeWarpfield");
+  >("decodeWarpSZ");
