@@ -27,6 +27,7 @@ import {
   withChunkManager,
 } from "#src/chunk_manager/backend.js";
 import { ChunkPriorityTier, ChunkState } from "#src/chunk_manager/base.js";
+import { getChunkWorkerTrace } from "#src/chunk_manager/chunk_trace.js";
 import type { DisplayDimensionRenderInfo } from "#src/navigation_state.js";
 import type { SharedWatchableValue } from "#src/shared_watchable_value.js";
 import type {
@@ -541,6 +542,8 @@ registerPromiseRPC(
     const { chunkManager } = source;
     const chunk = source.getChunk(x.chunkGridPosition);
     const key = chunk.key!;
+    const trace = getChunkWorkerTrace(this, x.source, x.chunkGridPosition);
+    trace?.(`chunk RPC received state=${ChunkState[chunk.state]}`);
     if (chunk.state <= ChunkState.SYSTEM_MEMORY) {
       // Already available on frontend.
       return { value: undefined };
@@ -561,6 +564,7 @@ registerPromiseRPC(
     let listener: (chunk: Chunk) => void;
     const promise = new Promise<void>((resolve, reject) => {
       listener = (chunk) => {
+        trace?.(`chunk state=${ChunkState[chunk.state]}`);
         if (chunk.state === ChunkState.FAILED) {
           reject(chunk.error);
           return;

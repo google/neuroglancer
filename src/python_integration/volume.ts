@@ -590,11 +590,14 @@ export class VolumeRequestHandler extends RefCounted {
     (async () => {
       let response;
       try {
-        if (this.traceVolumes) {
-          console.info(
-            `[volume-trace] browser fetch chunk id=${request.id} position=${request.chunkGridPosition.join(",")}`,
-          );
-        }
+        const trace = this.traceVolumes
+          ? (event: string) => {
+              console.info(
+                `[volume-trace] browser ${event} id=${request.id} source=${source.chunkSource.rpcId} position=${chunkGridPosition.join(",")}`,
+              );
+            }
+          : undefined;
+        trace?.("fetch chunk");
         response = await source.chunkSource.fetchChunk(
           chunkGridPosition,
           (chunk: UncompressedVolumeChunk) => {
@@ -619,6 +622,7 @@ export class VolumeRequestHandler extends RefCounted {
             };
           },
           { signal },
+          trace,
         );
         if (this.traceVolumes) {
           console.info(`[volume-trace] browser fetched chunk id=${request.id}`);

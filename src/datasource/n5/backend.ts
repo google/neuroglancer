@@ -16,8 +16,12 @@
 
 import { decodeBlosc } from "#src/async_computation/decode_blosc_request.js";
 import { decodeZstd } from "#src/async_computation/decode_zstd_request.js";
-import { requestAsyncComputation } from "#src/async_computation/request.js";
+import {
+  requestAsyncComputation,
+  requestTracedAsyncComputation,
+} from "#src/async_computation/request.js";
 import { WithParameters } from "#src/chunk_manager/backend.js";
+import { getChunkWorkerTrace } from "#src/chunk_manager/chunk_trace.js";
 import {
   VolumeChunkEncoding,
   VolumeChunkSourceParameters,
@@ -35,6 +39,7 @@ async function decodeChunk(
   signal: AbortSignal,
   response: ArrayBuffer,
   encoding: VolumeChunkEncoding,
+  trace?: (event: string) => void,
 ) {
   const dv = new DataView(response);
   const mode = dv.getUint16(0, /*littleEndian=*/ false);
@@ -61,12 +66,15 @@ async function decodeChunk(
       buffer = new Uint8Array(await decodeGzip(buffer, "gzip"));
       break;
     case VolumeChunkEncoding.BLOSC:
-      buffer = await requestAsyncComputation(
+      trace?.("N5 Blosc decode dispatched");
+      buffer = await requestTracedAsyncComputation(
         decodeBlosc,
         signal,
         [buffer.buffer],
+        trace,
         buffer,
       );
+      trace?.("N5 Blosc decode returned");
       break;
     case VolumeChunkEncoding.ZSTD:
       buffer = await requestAsyncComputation(
@@ -98,6 +106,11 @@ export class PrecomputedVolumeChunkSource extends WithParameters(
   async download(chunk: VolumeChunk, signal: AbortSignal) {
     const { parameters, chunkKvStore } = this;
     const { chunkGridPosition } = chunk;
+    const trace = getChunkWorkerTrace(
+      this.rpc!,
+      this.rpcId!,
+      chunkGridPosition,
+    );
     let path = chunkKvStore.path;
     const rank = this.spec.rank;
     for (let i = 0; i < rank; ++i) {
@@ -106,15 +119,24 @@ export class PrecomputedVolumeChunkSource extends WithParameters(
       }
       path += `${chunkGridPosition[i]}`;
     }
-    const response = await chunkKvStore.store.read(path, {
-      signal,
-    });
-    if (response === undefined) return;
-    await decodeChunk(
-      chunk,
-      signal,
-      await response.response.arrayBuffer(),
-      parameters.encoding,
-    );
+    try {
+      trace?.("N5 read started");
+      const response = await chunkKvStore.store.read(path, { signal });
+      if (response === undefined) {
+        trace?.("N5 chunk missing");
+        return;
+      }
+      trace?.("N5 response headers received");
+      const data = await response.response.arrayBuffer();
+      trace?.(`N5 read completed bytes=${data.byteLength}`);
+      trace?.(
+        `N5 decode started encoding=${VolumeChunkEncoding[parameters.encoding]}`,
+      );
+      await decodeChunk(chunk, signal, data, parameters.encoding, trace);
+      trace?.("N5 decode completed");
+    } catch (error) {
+      trace?.(`N5 download failed: ${error}`);
+      throw error;
+    }
   }
 }

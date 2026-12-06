@@ -20,6 +20,7 @@
  */
 
 import { debounce } from "lodash-es";
+import { enableChunkWorkerTracing } from "#src/chunk_manager/chunk_trace.js";
 import { CachingCredentialsManager } from "#src/credentials_provider/index.js";
 import type { PythonDataSource } from "#src/datasource/python/frontend.js";
 import {
@@ -124,6 +125,7 @@ const viewer = ((<any>window).viewer = makeDefaultViewer({
   resetStateWhenEmpty: false,
   credentialsManager: new CachingCredentialsManager(credentialsManager),
 }));
+if (traceVolumes) enableChunkWorkerTracing(viewer.dataContext.rpc);
 
 const pythonDataSource = viewer.dataSourceProvider.dataSources.get(
   "python",

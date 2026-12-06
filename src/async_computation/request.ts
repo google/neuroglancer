@@ -18,6 +18,8 @@ import type { AsyncComputationSpec } from "#src/async_computation/index.js";
 
 let numWorkers = 0;
 const freeWorkers: Worker[] = [];
+type TaskTrace = (event: string) => void;
+const workerState = new WeakMap<Worker, { id: number; taskId?: number }>();
 const pendingTasks = new Map<
   number,
   { msg: any; transfer: Transferable[] | undefined; cleanup?: () => void }
@@ -27,6 +29,7 @@ const tasks = new Map<
   {
     resolve: (value: any) => void;
     reject: (error: any) => void;
+    trace?: TaskTrace;
   }
 >();
 // On Safari, `navigator.hardwareConcurrency` is not defined.
@@ -36,18 +39,30 @@ const maxWorkers =
     : Math.min(12, navigator.hardwareConcurrency);
 let nextTaskId = 0;
 
+function sendTask(
+  worker: Worker,
+  id: number,
+  msg: unknown,
+  transfer: Transferable[] | undefined,
+) {
+  const state = workerState.get(worker)!;
+  state.taskId = id;
+  tasks.get(id)?.trace?.(`sent to worker=${state.id}`);
+  worker.postMessage(msg, transfer as Transferable[]);
+}
+
 function returnWorker(worker: Worker) {
   for (const [id, task] of pendingTasks) {
     pendingTasks.delete(id);
     task.cleanup?.();
-    worker.postMessage(task.msg, task.transfer as Transferable[]);
+    sendTask(worker, id, task.msg, task.transfer);
     return;
   }
   freeWorkers.push(worker);
 }
 
 function launchWorker() {
-  ++numWorkers;
+  const state: { id: number; taskId?: number } = { id: ++numWorkers };
   // Note: For compatibility with multiple bundlers, a browser-compatible URL
   // must be used with `new URL`, which means a Node.js subpath import like
   // "#src/async_computation.bundle.js" cannot be used.
@@ -56,21 +71,48 @@ function launchWorker() {
     new URL("../async_computation.bundle.js", import.meta.url),
     { type: "module" },
   );
+  workerState.set(worker, state);
   let ready = false;
+  const traceWorkerEvent = (event: string) => {
+    if (state.taskId !== undefined) {
+      tasks.get(state.taskId)?.trace?.(`worker=${state.id} ${event}`);
+    } else {
+      for (const id of pendingTasks.keys()) {
+        tasks.get(id)?.trace?.(`worker=${state.id} ${event}`);
+      }
+    }
+  };
+  traceWorkerEvent("starting");
+  worker.addEventListener("error", (event) =>
+    traceWorkerEvent(`error ready=${ready}: ${event.message}`),
+  );
+  worker.addEventListener("messageerror", () =>
+    traceWorkerEvent(`messageerror ready=${ready}`),
+  );
   worker.onmessage = (msg) => {
     // First message indicates worker is ready.
     if (!ready) {
       ready = true;
+      traceWorkerEvent("ready");
       returnWorker(worker);
       return;
     }
-    const { id, value, error } = msg.data as {
+    const { id, value, error, progress } = msg.data as {
       id: number;
       value?: any;
       error?: string;
+      progress?: string;
     };
-    returnWorker(worker);
     const callbacks = tasks.get(id)!;
+    if (progress !== undefined) {
+      callbacks?.trace?.(`worker=${state.id} ${progress}`);
+      return;
+    }
+    callbacks?.trace?.(
+      `reply received from worker=${state.id}${error === undefined ? "" : ` error=${error}`}`,
+    );
+    state.taskId = undefined;
+    returnWorker(worker);
     tasks.delete(id);
     if (callbacks === undefined) return;
     if (error !== undefined) {
@@ -89,17 +131,38 @@ export function requestAsyncComputation<
   transfer: Transferable[] | undefined,
   ...args: Parameters<Signature>
 ): Promise<ReturnType<Signature>> {
+  return requestTracedAsyncComputation(
+    request,
+    signal,
+    transfer,
+    undefined,
+    ...args,
+  );
+}
+
+export function requestTracedAsyncComputation<
+  Signature extends (...args: any) => any,
+>(
+  request: AsyncComputationSpec<Signature>,
+  signal: AbortSignal | undefined,
+  transfer: Transferable[] | undefined,
+  traceEvent: TaskTrace | undefined,
+  ...args: Parameters<Signature>
+): Promise<ReturnType<Signature>> {
   const id = nextTaskId++;
-  const msg = { t: request.id, id, args: args };
+  const trace = traceEvent
+    ? (event: string) => traceEvent(`decode task=${id} ${event}`)
+    : undefined;
+  const msg = { t: request.id, id, args, ...(trace ? { trace: true } : {}) };
 
   signal?.throwIfAborted();
 
   const promise = new Promise<ReturnType<Signature>>((resolve, reject) => {
-    tasks.set(id, { resolve, reject });
+    tasks.set(id, { resolve, reject, trace });
   });
 
   if (freeWorkers.length !== 0) {
-    freeWorkers.pop()!.postMessage(msg, transfer as Transferable[]);
+    sendTask(freeWorkers.pop()!, id, msg, transfer);
   } else {
     let cleanup: (() => void) | undefined;
     if (signal !== undefined) {
@@ -115,10 +178,19 @@ export function requestAsyncComputation<
       };
     }
     pendingTasks.set(id, { msg, transfer, cleanup });
+    trace?.(
+      `queued pending=${pendingTasks.size} workers=${numWorkers}/${maxWorkers}`,
+    );
     if (tasks.size > numWorkers && numWorkers < maxWorkers) {
       launchWorker();
     }
   }
 
+  if (trace) {
+    const timer = setTimeout(() => {
+      trace(`still pending inQueue=${pendingTasks.has(id)}`);
+    }, 5000);
+    return promise.finally(() => clearTimeout(timer));
+  }
   return promise;
 }

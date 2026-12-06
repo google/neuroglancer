@@ -23,7 +23,12 @@ const handlers = new Map<
 
 function setupChannel(port: DedicatedWorkerGlobalScope) {
   self.onmessage = async (msg: any) => {
-    const { t, id, args } = msg.data as { t: string; id: number; args: any[] };
+    const { t, id, args, trace } = msg.data as {
+      t: string;
+      id: number;
+      args: any[];
+      trace?: boolean;
+    };
     try {
       const handler = handlers.get(t)!;
       if (handler === undefined) {
@@ -31,7 +36,9 @@ function setupChannel(port: DedicatedWorkerGlobalScope) {
           `Internal error: async computation operation ${JSON.stringify(t)} is not registered.  Registered handlers: ${JSON.stringify(Array.from(handlers.keys()))}`,
         );
       }
+      if (trace) port.postMessage({ id, progress: "handler started" });
       const { value, transfer } = await handler(...args);
+      if (trace) port.postMessage({ id, progress: "handler completed" });
       port.postMessage({ id, value }, { transfer });
     } catch (error) {
       port.postMessage({

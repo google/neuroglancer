@@ -663,6 +663,7 @@ export abstract class SliceViewChunkSource<
     chunkGridPosition: Float32Array,
     transform: (chunk: Chunk) => T,
     progressOptions: Partial<ProgressOptions>,
+    trace?: (event: string) => void,
   ): Promise<T> {
     const key = chunkGridPosition.join();
     const existingChunk = this.chunks.get(key);
@@ -670,8 +671,11 @@ export abstract class SliceViewChunkSource<
       existingChunk !== undefined &&
       existingChunk.state <= ChunkState.SYSTEM_MEMORY
     ) {
+      trace?.("frontend cache hit");
       return transform(existingChunk);
     }
+    let rpcReplied = false;
+    let chunkArrived = false;
     this.addRef();
     let { chunkRequesters } = this;
     if (chunkRequesters === undefined) {
@@ -684,17 +688,32 @@ export abstract class SliceViewChunkSource<
       chunkRequesters!.set(key, entry);
     }
     const promise = new Promise<T>((resolve) => {
-      requester = (chunk) => resolve(transform(chunk));
+      requester = (chunk) => {
+        chunkArrived = true;
+        trace?.(`frontend chunk arrived state=${ChunkState[chunk.state]}`);
+        resolve(transform(chunk));
+      };
       entry!.push(requester);
     });
+    const pendingTrace = trace
+      ? setTimeout(() => {
+          const chunk = this.chunks.get(key);
+          trace(
+            `frontend read still pending rpcReplied=${rpcReplied} chunkArrived=${chunkArrived} cacheState=${chunk === undefined ? "missing" : ChunkState[chunk.state]}`,
+          );
+        }, 5000)
+      : undefined;
     try {
       await this.rpc!.promiseInvoke(
         SLICEVIEW_REQUEST_CHUNK_RPC_ID,
         { source: this.rpcId, chunkGridPosition },
         progressOptions,
       );
+      rpcReplied = true;
+      trace?.("worker RPC reply received");
       return await promise;
     } finally {
+      if (pendingTrace !== undefined) clearTimeout(pendingTrace);
       const entryIndex = entry.indexOf(requester!);
       entry.splice(entryIndex, 1);
       if (entry.length === 0) {
