@@ -15,16 +15,22 @@
  */
 
 /**
- * @file Parsing and validation of the `warpfield` codec configuration. Decoding
+ * @file Parsing and validation of the `warpsz` codec configuration. Decoding
  * itself is done by the reference Rust implementation compiled to WebAssembly
  * (`wasm.ts`).
  */
+
+/**
+ * Codec names in array metadata: `warpsz`, and `warpfield`, its name before the
+ * rename, so stores written then still open.
+ */
+export const CODEC_NAMES = ["warpsz", "warpfield"] as const;
 
 export type AxisRole = "spatial" | "smooth" | "independent" | "component";
 export type Predictor = "linear" | "cubic" | "eno";
 export type Boundary = "clamped" | "extrapolate";
 
-export interface WarpfieldConfiguration {
+export interface WarpSZConfiguration {
   // The configuration as JSON, as handed to the decoder.
   json: string;
   axisRoles: AxisRole[];
@@ -38,7 +44,7 @@ export interface WarpfieldConfiguration {
 }
 
 function fail(message: string): never {
-  throw new Error(`warpfield: ${message}`);
+  throw new Error(`warpsz: ${message}`);
 }
 
 function expectNumber(value: unknown, key: string): number {
@@ -49,9 +55,7 @@ function expectNumber(value: unknown, key: string): number {
 }
 
 /** Parses and validates the codec `configuration` object. */
-export function parseWarpfieldConfiguration(
-  obj: unknown,
-): WarpfieldConfiguration {
+export function parseWarpSZConfiguration(obj: unknown): WarpSZConfiguration {
   if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
     fail("configuration must be an object");
   }
@@ -115,7 +119,7 @@ export function parseWarpfieldConfiguration(
       tightErrorBound = expectNumber(j.tight_error_bound, "tight_error_bound");
     }
   }
-  const config: WarpfieldConfiguration = {
+  const config: WarpSZConfiguration = {
     json: JSON.stringify(o),
     axisRoles,
     errorBound,
@@ -129,7 +133,7 @@ export function parseWarpfieldConfiguration(
   return config;
 }
 
-function validate(config: WarpfieldConfiguration) {
+function validate(config: WarpSZConfiguration) {
   const { axisRoles, errorBound, faceErrorBound, tightErrorBound } = config;
   if (axisRoles.filter((r) => r === "component").length > 1) {
     fail("at most one axis may have role 'component'");

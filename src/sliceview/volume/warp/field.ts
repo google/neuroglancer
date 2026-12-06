@@ -369,12 +369,11 @@ export function parseDisplacementFieldMetadata(
     outputUnits = axisUnits(outAxes);
     break;
   }
-  const extras = verifyOptionalObjectProperty(
-    attributes,
-    "warpfield",
-    verifyObject,
-    {},
-  );
+  // `attributes.warpsz`, or `attributes.warpfield` in fields written before the
+  // codec was renamed.
+  const extras =
+    verifyOptionalObjectProperty(attributes, "warpsz", verifyObject) ??
+    verifyOptionalObjectProperty(attributes, "warpfield", verifyObject, {});
   const levelErrors = new Map<string, number>();
   const levelMaxErrors = new Map<string, number>();
   const levelCodecBounds = new Map<string, number>();

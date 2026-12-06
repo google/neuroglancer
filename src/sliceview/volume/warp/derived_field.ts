@@ -28,7 +28,7 @@
  * coarse level's cell, interpolated, maps inside the box of its extent plus
  * the range of its corner displacements; the finest samples it stands for stay
  * within the level's maximum interpolation error of that, plus the codec error
- * bounds (`attributes.warpfield`). So walking the pyramid from the coarsest
+ * bounds (`attributes.warpsz`). So walking the pyramid from the coarsest
  * level down, each level narrows the source region to the cells that can still
  * reach the derived chunk, and only their chunks are fetched. The candidate
  * cells of the derived level itself are then inverted exactly

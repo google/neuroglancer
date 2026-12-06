@@ -15,16 +15,17 @@
  */
 
 /**
- * @file The warpfield decoder: the reference Rust implementation
- * (zarr-warpfield, crate `warpfield-wasm`), compiled to WebAssembly.
+ * @file The warpsz decoder: the reference Rust implementation
+ * (warpsz, crate `warpsz-wasm`), compiled to WebAssembly.
  *
  * The module has no imports and a plain C ABI: `wf_alloc` / `wf_free`,
  * `wf_decode(cfg, cfg_len, buf, buf_len, shape, rank, dtype, out)` returning
  * 0 or an error status with the message at `wf_error_ptr` / `wf_error_len`.
- * Rebuild with `build_wasm.sh`.
+ * The module comes from the npm package `@alleninstitute/warpsz` (a dependency
+ * in package.json); the bundler copies it out of node_modules.
  */
 
-interface WarpfieldExports {
+interface WarpSZExports {
   memory: WebAssembly.Memory;
   wf_alloc(n: number): number;
   wf_free(p: number, n: number): void;
@@ -42,22 +43,22 @@ interface WarpfieldExports {
   ): number;
 }
 
-export class WarpfieldDecoder {
-  private exports: WarpfieldExports;
+export class WarpSZDecoder {
+  private exports: WarpSZExports;
   private configCache = new Map<string, [number, number]>();
 
   constructor(instance: WebAssembly.Instance) {
-    this.exports = instance.exports as unknown as WarpfieldExports;
+    this.exports = instance.exports as unknown as WarpSZExports;
   }
 
   static async instantiate(
     source: BufferSource | Promise<Response>,
-  ): Promise<WarpfieldDecoder> {
+  ): Promise<WarpSZDecoder> {
     const { instance } =
       source instanceof Promise
         ? await WebAssembly.instantiateStreaming(source, {})
         : await WebAssembly.instantiate(source, {});
-    return new WarpfieldDecoder(instance);
+    return new WarpSZDecoder(instance);
   }
 
   private copyIn(bytes: Uint8Array): number {
@@ -117,7 +118,7 @@ export class WarpfieldDecoder {
         const msg = new TextDecoder().decode(
           new Uint8Array(e.memory.buffer, e.wf_error_ptr(), e.wf_error_len()),
         );
-        throw new Error(`warpfield: ${msg}`);
+        throw new Error(`warpsz: ${msg}`);
       }
       // Copy out: the wasm memory may grow (and move) on the next call.
       return new arrayType(
@@ -133,13 +134,13 @@ export class WarpfieldDecoder {
   }
 }
 
-let decoderPromise: Promise<WarpfieldDecoder> | undefined;
+let decoderPromise: Promise<WarpSZDecoder> | undefined;
 
 /** The decoder of this worker, loaded on first use. */
-export function getWarpfieldDecoder(): Promise<WarpfieldDecoder> {
+export function getWarpSZDecoder(): Promise<WarpSZDecoder> {
   if (decoderPromise === undefined) {
-    decoderPromise = WarpfieldDecoder.instantiate(
-      fetch(new URL("./warpfield.wasm", import.meta.url)),
+    decoderPromise = WarpSZDecoder.instantiate(
+      fetch(new URL("@alleninstitute/warpsz/warpsz.wasm", import.meta.url)),
     );
   }
   return decoderPromise;
