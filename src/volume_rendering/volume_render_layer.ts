@@ -89,7 +89,7 @@ import type {
 import {
   parameterizedContextDependentShaderGetter,
   parameterizedEmitterDependentShaderGetter,
-  shaderCodeWithLineDirective,
+  wrapUserShaderMain,
 } from "#src/webgl/dynamic_shader.js";
 import type {
   HistogramChannelSpecification,
@@ -521,9 +521,7 @@ void main() {
           addControlsToBuilder(shaderBuilderState, builder);
           builder.addFragmentCode(glsl_string);
           builder.addFragmentCode(
-            "\n#define main userMain\n" +
-              shaderCodeWithLineDirective(shaderBuilderState.parseResult.code) +
-              "\n#undef main\n",
+            wrapUserShaderMain(shaderBuilderState.parseResult.code),
           );
         },
       },
@@ -812,7 +810,7 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
       if (prevChunkFormat !== null) {
         prevChunkFormat!.endDrawing(gl, shader);
       }
-      const depthTextureUnit = shader.textureUnit(depthSamplerTextureUnit);
+      const depthTextureUnit = shader.textureUnit(depthSamplerTextureUnit)!;
       gl.activeTexture(WebGL2RenderingContext.TEXTURE0 + depthTextureUnit);
       gl.bindTexture(WebGL2RenderingContext.TEXTURE_2D, null);
       if (presentCount !== 0 || notPresentCount !== 0) {
@@ -921,6 +919,10 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
           if (shader !== null) {
             shader.bind();
             if (chunkFormat !== null) {
+              this.shaderControlState.activeControls.trackShader(
+                shaderResult,
+                attachment,
+              );
               setControlsInShader(
                 gl,
                 shader,
@@ -1116,6 +1118,10 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
           if (shader !== null && shaderSetupUniforms !== undefined) {
             shader.bind();
             if (chunkFormat !== null && chunkFormat !== undefined) {
+              this.shaderControlState.activeControls.trackShader(
+                shaderResult,
+                attachment,
+              );
               setControlsInShader(
                 gl,
                 shader,
@@ -1315,7 +1321,7 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
       renderContext.depthBufferTexture !== undefined &&
       renderContext.depthBufferTexture !== null
     ) {
-      const depthTextureUnit = shader.textureUnit(depthSamplerTextureUnit);
+      const depthTextureUnit = shader.textureUnit(depthSamplerTextureUnit)!;
       gl.activeTexture(WebGL2RenderingContext.TEXTURE0 + depthTextureUnit);
       gl.bindTexture(
         WebGL2RenderingContext.TEXTURE_2D,

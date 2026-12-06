@@ -12,8 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# ruff: noqa: I001
 
-from . import (  # noqa: I001
+import logging
+
+from . import (
     segment_colors,  # noqa: F401
     server,  # noqa: F401
     skeleton,  # noqa: F401
@@ -120,3 +123,5 @@ from .viewer_state import (
     LayerGroupViewer,  # noqa: F401
     ViewerState,  # noqa: F401
 )
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
