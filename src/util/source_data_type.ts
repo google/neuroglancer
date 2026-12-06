@@ -107,12 +107,22 @@ function parseFloatFillValue(value: unknown): number {
   );
 }
 
+const storedNatively = new Set<SourceDataType>();
+
+/**
+ * Whether stored elements are bit-for-bit the `dataType` representation, so a decoded chunk can be
+ * written back without converting it.
+ */
+export function isStoredNatively(sourceDataType: SourceDataType): boolean {
+  return storedNatively.has(sourceDataType);
+}
+
 function registerNative(
   dataType: DataType,
   options: { name?: string; lossy?: boolean } = {},
 ) {
   const bytesPerElement = DATA_TYPE_BYTES[dataType];
-  register({
+  const sourceDataType: SourceDataType = {
     name: options.name ?? DataType[dataType].toLowerCase(),
     bitsPerElement: bytesPerElement * 8,
     dataType,
@@ -142,7 +152,9 @@ function registerNative(
       }
       return integerValue;
     },
-  });
+  };
+  register(sourceDataType);
+  storedNatively.add(sourceDataType);
 }
 
 registerNative(DataType.UINT8);
