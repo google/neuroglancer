@@ -127,7 +127,7 @@ const viewer = ((<any>window).viewer = makeDefaultViewer({
 }));
 if (traceVolumes) {
   const { rpc, worker } = viewer.dataContext;
-  enableChunkWorkerTracing(rpc, worker);
+  viewer.dataContext.registerDisposer(enableChunkWorkerTracing(rpc, worker));
 }
 
 const pythonDataSource = viewer.dataSourceProvider.dataSources.get(

@@ -22,14 +22,46 @@ const ENABLED = "ChunkTrace.enabled";
 const LOG = "ChunkTrace.log";
 const PING = "ChunkTrace.ping";
 const PONG = "ChunkTrace.pong";
-const enabledWorkers = new WeakSet<RPC>();
+const HEARTBEAT_INTERVAL_MS = 1000;
+const PING_TIMEOUT_MS = 5000;
+interface WorkerHeartbeat {
+  sequence: number;
+  lastEvent: string;
+  rpcPingId: number;
+  probeId?: number;
+}
+interface PageWorkerStatus {
+  port: MessagePort;
+  heartbeat?: WorkerHeartbeat;
+  receivedAt?: number;
+  probeId?: number;
+}
+const workerStatus = new WeakMap<
+  RPC,
+  { lastEvent: string; rpcPingId: number }
+>();
+const pageStatus = new WeakMap<RPC, PageWorkerStatus>();
+let nextPingId = 0;
 const pendingPings = new WeakMap<
   RPC,
   { timer: ReturnType<typeof setTimeout>; trace: (event: string) => void }
 >();
 
-registerRPC(ENABLE, function (this: RPC) {
-  enabledWorkers.add(this);
+registerRPC(ENABLE, function (this: RPC, { port }: { port: MessagePort }) {
+  const status = { lastEvent: "tracing enabled", rpcPingId: 0 };
+  workerStatus.set(this, status);
+  let sequence = 0;
+  const heartbeat = (probeId?: number) => {
+    const message: WorkerHeartbeat = {
+      sequence: ++sequence,
+      ...status,
+      probeId,
+    };
+    port.postMessage(message);
+  };
+  port.onmessage = ({ data }: MessageEvent<number>) => heartbeat(data);
+  heartbeat();
+  setInterval(heartbeat, HEARTBEAT_INTERVAL_MS);
   this.invoke(ENABLED, {});
 });
 
@@ -46,7 +78,9 @@ registerRPC(
   },
 );
 
-registerRPC(PING, function (this: RPC) {
+registerRPC(PING, function (this: RPC, { id }: { id: number }) {
+  const status = workerStatus.get(this);
+  if (status !== undefined) status.rpcPingId = id;
   this.invoke(PONG, {});
 });
 
@@ -61,26 +95,59 @@ registerRPC(PONG, function (this: RPC) {
 export function pingChunkWorker(rpc: RPC, trace: (event: string) => void) {
   // A volume read can have many pending chunks on the same worker.
   if (pendingPings.has(rpc)) return;
-  const timer = setTimeout(
-    () => trace("main chunk worker ping still unanswered after 5s"),
-    5000,
-  );
+  const id = ++nextPingId;
+  const status = pageStatus.get(rpc);
+  const initialSequence = status?.heartbeat?.sequence ?? 0;
+  const timer = setTimeout(() => {
+    const heartbeat = status?.heartbeat;
+    trace(
+      `main chunk worker ping still unanswered after 5s heartbeatAdvanced=${(heartbeat?.sequence ?? 0) > initialSequence} heartbeatAgeMs=${status?.receivedAt === undefined ? "unknown" : Math.round(performance.now() - status.receivedAt)} independentProbeReplied=${status?.probeId === id} rpcPingHandled=${heartbeat?.rpcPingId === id} lastWorkerEvent=${JSON.stringify(heartbeat?.lastEvent ?? "unknown")}`,
+    );
+  }, PING_TIMEOUT_MS);
   pendingPings.set(rpc, { timer, trace });
   trace("main chunk worker ping requested");
-  rpc.invoke(PING, {});
+  status?.port.postMessage(id);
+  rpc.invoke(PING, { id });
 }
 
 export function enableChunkWorkerTracing(rpc: RPC, worker: Worker) {
-  worker.addEventListener("error", (event) => {
+  const onError = (event: ErrorEvent) => {
     console.info(
       `[volume-trace] main chunk worker error message=${JSON.stringify(event.message)} file=${JSON.stringify(event.filename)} line=${event.lineno}:${event.colno}`,
     );
-  });
-  worker.addEventListener("messageerror", () => {
+  };
+  const onMessageError = () => {
     console.info("[volume-trace] main chunk worker messageerror");
-  });
+  };
+  worker.addEventListener("error", onError);
+  worker.addEventListener("messageerror", onMessageError);
+  const { port1, port2 } = new MessageChannel();
+  const status: PageWorkerStatus = { port: port1 };
+  pageStatus.set(rpc, status);
+  port1.onmessage = ({ data }: MessageEvent<WorkerHeartbeat>) => {
+    if (status.heartbeat === undefined) {
+      console.info(
+        "[volume-trace] main chunk worker independent heartbeat received",
+      );
+    }
+    status.heartbeat = data;
+    status.receivedAt = performance.now();
+    if (data.probeId !== undefined) status.probeId = data.probeId;
+  };
+  port1.onmessageerror = () => {
+    console.info("[volume-trace] main chunk worker heartbeat messageerror");
+  };
   console.info("[volume-trace] main chunk worker tracing requested");
-  rpc.invoke(ENABLE, {});
+  rpc.invoke(ENABLE, { port: port2 }, [port2]);
+  return () => {
+    worker.removeEventListener("error", onError);
+    worker.removeEventListener("messageerror", onMessageError);
+    port1.close();
+    pageStatus.delete(rpc);
+    const ping = pendingPings.get(rpc);
+    if (ping !== undefined) clearTimeout(ping.timer);
+    pendingPings.delete(rpc);
+  };
 }
 
 export function getChunkWorkerTrace(
@@ -88,8 +155,12 @@ export function getChunkWorkerTrace(
   source: number,
   position: Float32Array,
 ) {
-  if (!enabledWorkers.has(rpc)) return undefined;
+  const status = workerStatus.get(rpc);
+  if (status === undefined) return undefined;
   const key = position.join(",");
   // Relay through the page so WebDriver captures worker milestones.
-  return (event: string) => rpc.invoke(LOG, { source, position: key, event });
+  return (event: string) => {
+    status.lastEvent = `${event} source=${source} position=${key}`;
+    rpc.invoke(LOG, { source, position: key, event });
+  };
 }

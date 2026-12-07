@@ -47,8 +47,10 @@ function sendTask(
 ) {
   const state = workerState.get(worker)!;
   state.taskId = id;
-  tasks.get(id)?.trace?.(`sent to worker=${state.id}`);
+  const trace = tasks.get(id)?.trace;
+  trace?.(`worker=${state.id} postMessage starting`);
   worker.postMessage(msg, transfer as Transferable[]);
+  trace?.(`worker=${state.id} postMessage returned`);
 }
 
 function returnWorker(worker: Worker) {
@@ -61,8 +63,9 @@ function returnWorker(worker: Worker) {
   freeWorkers.push(worker);
 }
 
-function launchWorker() {
+function launchWorker(trace?: TaskTrace) {
   const state: { id: number; taskId?: number } = { id: ++numWorkers };
+  trace?.(`worker=${state.id} constructor starting`);
   // Note: For compatibility with multiple bundlers, a browser-compatible URL
   // must be used with `new URL`, which means a Node.js subpath import like
   // "#src/async_computation.bundle.js" cannot be used.
@@ -71,6 +74,7 @@ function launchWorker() {
     new URL("../async_computation.bundle.js", import.meta.url),
     { type: "module" },
   );
+  trace?.(`worker=${state.id} constructor returned`);
   workerState.set(worker, state);
   let ready = false;
   const traceWorkerEvent = (event: string) => {
@@ -182,7 +186,7 @@ export function requestTracedAsyncComputation<
       `queued pending=${pendingTasks.size} workers=${numWorkers}/${maxWorkers}`,
     );
     if (tasks.size > numWorkers && numWorkers < maxWorkers) {
-      launchWorker();
+      launchWorker(trace);
     }
   }
 
