@@ -167,6 +167,7 @@ jobs:
       - name: Check for dirty working directory
         run: git diff --exit-code
       - name: Run python tests (skip browser tests)
+        timeout-minutes: 5
         run: uvx nox -s test -- --skip-browser-tests
         if: ${{ runner.os != 'Linux' }}
       - name: Log Firefox and geckodriver versions
@@ -174,11 +175,8 @@ jobs:
           firefox --version
           geckodriver --version
         if: ${{ runner.os == 'Linux' }}
-      - name: Run python tests (include browser tests)
-        run: uvx nox -s test_xvfb -- --browser firefox
-        if: ${{ runner.os == 'Linux' && matrix.python-version != '3.13' }}
-      - name: Diagnose Python browser test failures
-        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.13' }}
+      - name: Run Python browser tests with diagnostics
+        if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 15
         shell: bash
         run: |
@@ -196,6 +194,7 @@ jobs:
           exit "$status"
       # Verify that editable install works
       - name: Test in editable form
+        timeout-minutes: 5
         run: uvx nox -s test_editable
 
   python-build-package:
