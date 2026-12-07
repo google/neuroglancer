@@ -15,7 +15,7 @@
  */
 
 import { decodePng } from "#src/async_computation/decode_png_request.js";
-import { requestAsyncComputation } from "#src/async_computation/request.js";
+import { requestTracedAsyncComputation } from "#src/async_computation/request.js";
 import { decodeRawChunk } from "#src/sliceview/backend_chunk_decoders/raw.js";
 import type { VolumeChunk } from "#src/sliceview/volume/backend.js";
 import { DATA_TYPE_BYTES } from "#src/util/data_type.js";
@@ -24,13 +24,16 @@ export async function decodePngChunk(
   chunk: VolumeChunk,
   signal: AbortSignal,
   response: ArrayBuffer,
+  trace?: (event: string) => void,
 ) {
   const chunkDataSize = chunk.chunkDataSize!;
   const dataType = chunk.source!.spec.dataType;
-  const { uint8Array: image } = await requestAsyncComputation(
+  trace?.("PNG decode dispatched");
+  const { uint8Array: image } = await requestTracedAsyncComputation(
     decodePng,
     signal,
     [response],
+    trace,
     /*buffer=*/ new Uint8Array(response),
     /*width=*/ undefined,
     /*height=*/ undefined,
@@ -39,6 +42,7 @@ export async function decodePngChunk(
     /*bytesPerPixel=*/ DATA_TYPE_BYTES[dataType],
     /*convertToGrayscale=*/ false,
   );
+  trace?.("PNG decode returned");
 
   await decodeRawChunk(chunk, signal, image.buffer);
 }

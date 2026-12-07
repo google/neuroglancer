@@ -18,6 +18,7 @@ import type { RPC } from "#src/worker_rpc.js";
 import { registerRPC } from "#src/worker_rpc.js";
 
 const ENABLE = "ChunkTrace.enable";
+const ENABLED = "ChunkTrace.enabled";
 const LOG = "ChunkTrace.log";
 const PING = "ChunkTrace.ping";
 const PONG = "ChunkTrace.pong";
@@ -29,6 +30,11 @@ const pendingPings = new WeakMap<
 
 registerRPC(ENABLE, function (this: RPC) {
   enabledWorkers.add(this);
+  this.invoke(ENABLED, {});
+});
+
+registerRPC(ENABLED, function () {
+  console.info("[volume-trace] main chunk worker tracing acknowledged");
 });
 
 registerRPC(
@@ -73,6 +79,7 @@ export function enableChunkWorkerTracing(rpc: RPC, worker: Worker) {
   worker.addEventListener("messageerror", () => {
     console.info("[volume-trace] main chunk worker messageerror");
   });
+  console.info("[volume-trace] main chunk worker tracing requested");
   rpc.invoke(ENABLE, {});
 }
 

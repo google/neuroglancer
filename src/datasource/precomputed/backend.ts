@@ -32,6 +32,7 @@ import {
   annotationTypes,
 } from "#src/annotation/index.js";
 import { WithParameters } from "#src/chunk_manager/backend.js";
+import { getChunkWorkerTrace } from "#src/chunk_manager/chunk_trace.js";
 import {
   AnnotationSourceParameters,
   AnnotationSpatialIndexSourceParameters,
@@ -133,8 +134,43 @@ export class PrecomputedVolumeChunkSource extends WithParameters(
   })();
 
   async download(chunk: VolumeChunk, signal: AbortSignal): Promise<void> {
+    const trace = getChunkWorkerTrace(
+      this.rpc!,
+      this.rpcId!,
+      chunk.chunkGridPosition,
+    );
+    try {
+      trace?.(
+        `Precomputed read started encoding=${VolumeChunkEncoding[this.parameters.encoding]} sharded=${this.shardedKvStore !== undefined}`,
+      );
+      const readResponse = await this.readChunk(chunk, signal);
+      if (readResponse === undefined) {
+        trace?.("Precomputed chunk missing");
+        return;
+      }
+      trace?.("Precomputed response headers received");
+      const data = await readResponse.response.arrayBuffer();
+      trace?.(`Precomputed read completed bytes=${data.byteLength}`);
+      trace?.("Precomputed decode started");
+      if (trace && this.parameters.encoding === VolumeChunkEncoding.PNG) {
+        await decodePngChunk(chunk, signal, data, trace);
+      } else {
+        await this.chunkDecoder(chunk, signal, data);
+      }
+      trace?.("Precomputed decode completed");
+    } catch (error) {
+      trace?.(
+        `Precomputed download failed aborted=${signal.aborted}: ${error}`,
+      );
+      throw error;
+    }
+  }
+
+  private readChunk(
+    chunk: VolumeChunk,
+    signal: AbortSignal,
+  ): Promise<ReadResponse | undefined> {
     const { shardedKvStore } = this;
-    let readResponse: ReadResponse | undefined;
     if (shardedKvStore === undefined) {
       const { kvStore } = this;
       let path: string;
@@ -150,7 +186,7 @@ export class PrecomputedVolumeChunkSource extends WithParameters(
           `${chunkPosition[1]}-${chunkPosition[1] + chunkDataSize[1]}_` +
           `${chunkPosition[2]}-${chunkPosition[2] + chunkDataSize[2]}`;
       }
-      readResponse = await kvStore.store.read(path, { signal });
+      return kvStore.store.read(path, { signal });
     } else {
       this.computeChunkBounds(chunk);
       const { gridShape } = this;
@@ -166,14 +202,7 @@ export class PrecomputedVolumeChunkSource extends WithParameters(
         chunkGridPosition[1],
         chunkGridPosition[2],
       );
-      readResponse = await shardedKvStore.read(chunkIndex, { signal });
-    }
-    if (readResponse !== undefined) {
-      await this.chunkDecoder(
-        chunk,
-        signal,
-        await readResponse.response.arrayBuffer(),
-      );
+      return shardedKvStore.read(chunkIndex, { signal });
     }
   }
 }
