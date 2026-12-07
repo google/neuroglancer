@@ -16,10 +16,7 @@
 
 import { decodeBlosc } from "#src/async_computation/decode_blosc_request.js";
 import { decodeZstd } from "#src/async_computation/decode_zstd_request.js";
-import {
-  requestAsyncComputation,
-  requestTracedAsyncComputation,
-} from "#src/async_computation/request.js";
+import { requestTracedAsyncComputation } from "#src/async_computation/request.js";
 import { WithParameters } from "#src/chunk_manager/backend.js";
 import { getChunkWorkerTrace } from "#src/chunk_manager/chunk_trace.js";
 import {
@@ -77,12 +74,15 @@ async function decodeChunk(
       trace?.("N5 Blosc decode returned");
       break;
     case VolumeChunkEncoding.ZSTD:
-      buffer = await requestAsyncComputation(
+      trace?.("N5 Zstd decode dispatched");
+      buffer = await requestTracedAsyncComputation(
         decodeZstd,
         signal,
         [buffer.buffer],
+        trace,
         buffer,
       );
+      trace?.("N5 Zstd decode returned");
       break;
   }
   await decodeRawChunk(
