@@ -1631,6 +1631,11 @@ export class VisibleRenderLayerTracker<
           visibleLayers.set(typedLayer, info);
           layerAdded(typedLayer, info);
           typedLayer.attach(info);
+        } else {
+          // Map iteration defines render order. Move an existing entry to the
+          // end as it is encountered without replacing its attachment.
+          visibleLayers.delete(typedLayer);
+          visibleLayers.set(typedLayer, info);
         }
         info.seenGeneration = curGeneration;
       }
