@@ -24,7 +24,7 @@ export async function decodePngChunk(
   chunk: VolumeChunk,
   signal: AbortSignal,
   response: ArrayBuffer,
-  trace?: (event: string) => void,
+  trace?: (event: string, checkpoint?: boolean) => void,
 ) {
   const chunkDataSize = chunk.chunkDataSize!;
   const dataType = chunk.source!.spec.dataType;

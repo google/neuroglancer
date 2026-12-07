@@ -29,6 +29,7 @@ interface WorkerHeartbeat {
   lastEvent: string;
   rpcPingId: number;
   probeId?: number;
+  checkpoint?: boolean;
 }
 interface PageWorkerStatus {
   port: MessagePort;
@@ -38,7 +39,7 @@ interface PageWorkerStatus {
 }
 const workerStatus = new WeakMap<
   RPC,
-  { lastEvent: string; rpcPingId: number }
+  { lastEvent: string; rpcPingId: number; checkpoint: () => void }
 >();
 const pageStatus = new WeakMap<RPC, PageWorkerStatus>();
 let nextPingId = 0;
@@ -48,14 +49,20 @@ const pendingPings = new WeakMap<
 >();
 
 registerRPC(ENABLE, function (this: RPC, { port }: { port: MessagePort }) {
-  const status = { lastEvent: "tracing enabled", rpcPingId: 0 };
+  const status = {
+    lastEvent: "tracing enabled",
+    rpcPingId: 0,
+    checkpoint: () => heartbeat(undefined, true),
+  };
   workerStatus.set(this, status);
   let sequence = 0;
-  const heartbeat = (probeId?: number) => {
+  const heartbeat = (probeId?: number, checkpoint?: boolean) => {
     const message: WorkerHeartbeat = {
-      sequence: ++sequence,
-      ...status,
+      sequence: checkpoint ? sequence : ++sequence,
+      lastEvent: status.lastEvent,
+      rpcPingId: status.rpcPingId,
       probeId,
+      checkpoint,
     };
     port.postMessage(message);
   };
@@ -131,7 +138,13 @@ export function enableChunkWorkerTracing(rpc: RPC, worker: Worker) {
       );
     }
     status.heartbeat = data;
-    status.receivedAt = performance.now();
+    if (data.checkpoint) {
+      console.info(
+        `[volume-trace] main chunk worker independent checkpoint ${data.lastEvent}`,
+      );
+    } else {
+      status.receivedAt = performance.now();
+    }
     if (data.probeId !== undefined) status.probeId = data.probeId;
   };
   port1.onmessageerror = () => {
@@ -159,8 +172,9 @@ export function getChunkWorkerTrace(
   if (status === undefined) return undefined;
   const key = position.join(",");
   // Relay through the page so WebDriver captures worker milestones.
-  return (event: string) => {
+  return (event: string, checkpoint = false) => {
     status.lastEvent = `${event} source=${source} position=${key}`;
+    if (checkpoint) status.checkpoint();
     rpc.invoke(LOG, { source, position: key, event });
   };
 }

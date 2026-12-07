@@ -18,7 +18,7 @@ import type { AsyncComputationSpec } from "#src/async_computation/index.js";
 
 let numWorkers = 0;
 const freeWorkers: Worker[] = [];
-type TaskTrace = (event: string) => void;
+type TaskTrace = (event: string, checkpoint?: boolean) => void;
 const workerState = new WeakMap<Worker, { id: number; taskId?: number }>();
 const pendingTasks = new Map<
   number,
@@ -65,7 +65,7 @@ function returnWorker(worker: Worker) {
 
 function launchWorker(trace?: TaskTrace) {
   const state: { id: number; taskId?: number } = { id: ++numWorkers };
-  trace?.(`worker=${state.id} constructor starting`);
+  trace?.(`worker=${state.id} constructor starting`, true);
   // Note: For compatibility with multiple bundlers, a browser-compatible URL
   // must be used with `new URL`, which means a Node.js subpath import like
   // "#src/async_computation.bundle.js" cannot be used.
@@ -74,7 +74,7 @@ function launchWorker(trace?: TaskTrace) {
     new URL("../async_computation.bundle.js", import.meta.url),
     { type: "module" },
   );
-  trace?.(`worker=${state.id} constructor returned`);
+  trace?.(`worker=${state.id} constructor returned`, true);
   workerState.set(worker, state);
   let ready = false;
   const traceWorkerEvent = (event: string) => {
@@ -155,7 +155,8 @@ export function requestTracedAsyncComputation<
 ): Promise<ReturnType<Signature>> {
   const id = nextTaskId++;
   const trace = traceEvent
-    ? (event: string) => traceEvent(`decode task=${id} ${event}`)
+    ? (event: string, checkpoint?: boolean) =>
+        traceEvent(`decode task=${id} ${event}`, checkpoint)
     : undefined;
   const msg = { t: request.id, id, args, ...(trace ? { trace: true } : {}) };
 
