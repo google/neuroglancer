@@ -33,6 +33,7 @@ import type {
 import { getKvStorePathCompletions } from "#src/datasource/kvstore_completions.js";
 import { VolumeChunkSourceParameters } from "#src/datasource/zarr/base.js";
 import { codecChainSupportsWriting } from "#src/datasource/zarr/codec/index.js";
+import { getNormalizedDimensionNames } from "#src/datasource/zarr/dimension_names.js";
 import "#src/datasource/zarr/codec/bytes/resolve.js";
 import "#src/datasource/zarr/codec/crc32c/resolve.js";
 import "#src/datasource/zarr/codec/gzip/resolve.js";
@@ -225,40 +226,6 @@ interface ZarrMultiscaleInfo {
   dataType: DataType;
   scales: ZarrScaleInfo[];
   baseTransform: Float64Array;
-}
-
-function getNormalizedDimensionNames(
-  names: (string | null)[],
-  zarrVersion: 2 | 3,
-): string[] {
-  const seenNames = new Set<string>();
-  const dimPrefix = zarrVersion === 2 ? "d" : "dim_";
-  return names.map((name, i) => {
-    if (name === null) {
-      let j = i;
-      while (true) {
-        name = `${dimPrefix}${j}`;
-        if (!seenNames.has(name)) {
-          seenNames.add(name);
-          return name;
-        }
-        ++j;
-      }
-    }
-    if (!seenNames.has(name)) {
-      seenNames.add(name);
-      return name;
-    }
-    let j = 1;
-    while (true) {
-      const newName = `${name}${j}`;
-      if (!seenNames.has(newName)) {
-        seenNames.add(newName);
-        return newName;
-      }
-      ++j;
-    }
-  });
 }
 
 function getMultiscaleInfoForSingleArray(
