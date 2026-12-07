@@ -21,14 +21,12 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
+# Manual runs on the flake-debug branch keep only jobs with observed failures.
 jobs:
   client:
     strategy:
       matrix:
-        os:
-          - "ubuntu-latest"
-          - "windows-2025-vs2026"
-          - "macos-latest"
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug' && '["windows-2025-vs2026"]' || '["ubuntu-latest","windows-2025-vs2026","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -143,10 +141,7 @@ jobs:
         python-version:
           - "3.11"
           - "3.13"
-        os:
-          - "ubuntu-latest"
-          - "windows-2025-vs2026"
-          - "macos-latest"
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-2025-vs2026","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -200,19 +195,13 @@ jobs:
   python-build-package:
     strategy:
       matrix:
-        include:
-          - os: "ubuntu-latest"
-            cibw_build: "*"
-            wheel_identifier: "linux"
-          - os: "windows-2025-vs2026"
-            cibw_build: "*"
-            wheel_identifier: "windows"
-          - os: "macos-15"
-            cibw_build: "*_x86_64"
-            wheel_identifier: "macos_x86_64"
-          - os: "macos-15"
-            cibw_build: "*_arm64"
-            wheel_identifier: "macos_arm64"
+        include: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug'
+          && '[{"os":"ubuntu-latest","cibw_build":"*","wheel_identifier":"linux"}]'
+          || '[{"os":"ubuntu-latest","cibw_build":"*","wheel_identifier":"linux"},
+          {"os":"windows-2025-vs2026","cibw_build":"*","wheel_identifier":"windows"},
+          {"os":"macos-15","cibw_build":"*_x86_64","wheel_identifier":"macos_x86_64"},
+          {"os":"macos-15","cibw_build":"*_arm64","wheel_identifier":"macos_arm64"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -263,6 +252,7 @@ jobs:
             dist/*.tar.gz
 
   docs:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/cj-python-browser-timeout-debug' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -406,6 +396,7 @@ jobs:
         shell: bash
 
   ngauth:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/cj-python-browser-timeout-debug' }}
     strategy:
       matrix:
         os:
@@ -421,6 +412,7 @@ jobs:
       - run: go build .
         working-directory: ngauth_server
   wasm:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/cj-python-browser-timeout-debug' }}
     # Ensures that .wasm files are reproducible.
     strategy:
       matrix:
