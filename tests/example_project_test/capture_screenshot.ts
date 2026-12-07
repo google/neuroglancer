@@ -69,6 +69,14 @@ export async function captureNeuroglancerScreenshot(
     )
     .toBeNull();
 
+  // Give animation-frame updates such as the layer progress bars a frame to paint.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+
   const screenshot = await page.screenshot();
   testInfo.attach("screenshot", { body: screenshot, contentType: "image/png" });
   await postScreenshotResult(screenshot, testInfo.project.name);
