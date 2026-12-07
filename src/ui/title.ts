@@ -17,16 +17,31 @@
 import type { WatchableValueInterface } from "#src/trackable_value.js";
 import { animationFrameDebounce } from "#src/util/animation_frame_debounce.js";
 
-export function bindTitle(title: WatchableValueInterface<string | undefined>) {
+export function formatDocumentTitle(title: string | undefined) {
+  const value = title?.trim();
+  return value ? `${value} - neuroglancer` : "neuroglancer";
+}
+
+export function bindTitle(
+  title: WatchableValueInterface<string | undefined>,
+  trace = false,
+) {
   const debouncedSetTitle = animationFrameDebounce(() => {
-    const value = title.value?.trim();
-    if (value) {
-      document.title = `${value} - neuroglancer`;
-    } else {
-      document.title = "neuroglancer";
+    const value = title.value;
+    document.title = formatDocumentTitle(value);
+    if (trace) {
+      console.info(`[title-trace] browser applied titleSet=${!!value?.trim()}`);
     }
   });
-  const unregisterSignalHandler = title.changed.add(debouncedSetTitle);
+  const scheduleTitle = () => {
+    if (trace) {
+      console.info(
+        `[title-trace] browser scheduled titleSet=${!!title.value?.trim()}`,
+      );
+    }
+    debouncedSetTitle();
+  };
+  const unregisterSignalHandler = title.changed.add(scheduleTitle);
   debouncedSetTitle();
   debouncedSetTitle.flush();
   return () => {

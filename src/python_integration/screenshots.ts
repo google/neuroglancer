@@ -22,6 +22,7 @@ import {
   getChunkSourceIdentifier,
   getFormattedNames,
 } from "#src/ui/statistics.js";
+import { formatDocumentTitle } from "#src/ui/title.js";
 import { toBase64 } from "#src/util/base64.js";
 import { RefCounted } from "#src/util/disposable.js";
 import { convertEndian32, Endianness } from "#src/util/endian.js";
@@ -267,8 +268,9 @@ export class ScreenshotHandler extends RefCounted {
     };
 
     if (this.traceScreenshots) {
+      const title = viewer.title.value;
       console.info(
-        `[screenshot-trace] browser dispatch id=${requestState} generation=${generation}`,
+        `[screenshot-trace] browser dispatch id=${requestState} generation=${generation} viewerTitleSet=${!!title?.trim()} documentTitleDefault=${document.title === formatDocumentTitle(undefined)} documentTitleMatches=${document.title === formatDocumentTitle(title)}`,
       );
     }
     this.sendScreenshotRequested.dispatch(actionState);

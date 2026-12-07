@@ -11,10 +11,26 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Tests that shader control parameters can be specified from Python."""
+"""Tests that the browser title can be set and cleared from Python."""
+
+import sys
 
 import neuroglancer
 import numpy as np
+
+
+def _assert_document_title(webdriver, expected):
+    state = webdriver.sync()
+    actual = webdriver.driver.title
+    if actual != expected and webdriver.debug:
+        document_title = webdriver.driver.execute_script("return document.title")
+        print(
+            f"[title-trace] python title mismatch viewerTitle={state.title!r} "
+            f"expected={expected!r} seleniumTitle={actual!r} documentTitle={document_title!r}",
+            file=sys.stderr,
+            flush=True,
+        )
+    assert actual == expected
 
 
 def test_title(webdriver):
@@ -30,20 +46,14 @@ def test_title(webdriver):
             ),
         )
 
-    webdriver.sync()
-
-    assert webdriver.driver.title == "neuroglancer"
+    _assert_document_title(webdriver, "neuroglancer")
 
     with webdriver.viewer.txn() as s:
         s.title = "the title"
 
-    webdriver.sync()
-
-    assert webdriver.driver.title == "the title - neuroglancer"
+    _assert_document_title(webdriver, "the title - neuroglancer")
 
     with webdriver.viewer.txn() as s:
         s.title = None
 
-    webdriver.sync()
-
-    assert webdriver.driver.title == "neuroglancer"
+    _assert_document_title(webdriver, "neuroglancer")

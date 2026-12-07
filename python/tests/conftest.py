@@ -33,7 +33,10 @@ def pytest_addoption(parser):
         "--debug-webdriver",
         action="store_true",
         default=False,
-        help="Show webdriver debug logs and trace screenshots, shared state, and volume reads",
+        help=(
+            "Show webdriver debug logs and trace screenshots, shared state, "
+            "title updates, and volume reads"
+        ),
     )
     parser.addoption(
         "--webdriver-docker",

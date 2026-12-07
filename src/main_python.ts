@@ -244,4 +244,4 @@ registerDefaultCommands(viewer.commandRegistry);
 bindCommandPalette(viewer);
 bindStateEditor(viewer);
 bindScreenshotDialog(viewer);
-viewer.registerDisposer(bindTitle(viewer.title));
+viewer.registerDisposer(bindTitle(viewer.title, traceScreenshots));
