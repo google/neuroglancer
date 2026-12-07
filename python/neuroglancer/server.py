@@ -303,9 +303,12 @@ class EventStreamHandler(BaseRequestHandler):
                 )
             )
 
-        watch("c", viewer.config_state)
+        # Watch shared_state ("s") before config_state ("c") so any pending
+        # viewer state update is delivered before a subsequent config_state
+        # update (e.g., a screenshot request).
         if hasattr(viewer, "shared_state"):
             watch("s", viewer.shared_state)
+        watch("c", viewer.config_state)
 
         try:
             while True:

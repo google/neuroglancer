@@ -484,7 +484,7 @@ def typed_map(key_type, value_type, key_validator=None, value_validator=None):
     if (key_annotation := _get_type_annotation(key_type)) is not None and (
         value_annotation := _get_type_annotation(value_type)
     ) is not None:
-        _set_type_annotation(Map, Map[key_annotation, value_annotation])
+        _set_type_annotation(_Map, Map[key_annotation, value_annotation])
 
     return _Map
 

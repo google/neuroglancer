@@ -243,7 +243,7 @@ def test_pick_2d_search_order(webdriver: neuroglancer.webdriver.Webdriver) -> No
     setup_viewer(webdriver.viewer)
 
     with webdriver.viewer.txn() as s:
-        s.layers["pts"].annotations.append(
+        s.layers["a"].annotations.append(
             neuroglancer.PointAnnotation(id="bottom", point=[0, 5, 0])
         )
 

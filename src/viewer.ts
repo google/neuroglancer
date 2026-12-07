@@ -387,6 +387,12 @@ export class TrackableViewerState extends CompoundTrackable {
   }
 
   reset() {
+    // Reset layers first so CoordinateSpaceCombiner removes all layer
+    // coordinate spaces before dimensions/position/scales are reset;
+    // otherwise resetting `dimensions` while layers are still present causes
+    // CoordinateSpaceCombiner to immediately repopulate `dimensions`,
+    // `position`, and zoom scales from the existing layers!
+    this.viewer.layerSpecification.reset();
     super.reset();
     this.stateReset.dispatch();
   }
