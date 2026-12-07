@@ -19,7 +19,13 @@ import { registerRPC } from "#src/worker_rpc.js";
 
 const ENABLE = "ChunkTrace.enable";
 const LOG = "ChunkTrace.log";
+const PING = "ChunkTrace.ping";
+const PONG = "ChunkTrace.pong";
 const enabledWorkers = new WeakSet<RPC>();
+const pendingPings = new WeakMap<
+  RPC,
+  { timer: ReturnType<typeof setTimeout>; trace: (event: string) => void }
+>();
 
 registerRPC(ENABLE, function (this: RPC) {
   enabledWorkers.add(this);
@@ -34,7 +40,39 @@ registerRPC(
   },
 );
 
-export function enableChunkWorkerTracing(rpc: RPC) {
+registerRPC(PING, function (this: RPC) {
+  this.invoke(PONG, {});
+});
+
+registerRPC(PONG, function (this: RPC) {
+  const ping = pendingPings.get(this);
+  if (ping === undefined) return;
+  pendingPings.delete(this);
+  clearTimeout(ping.timer);
+  ping.trace("main chunk worker ping replied");
+});
+
+export function pingChunkWorker(rpc: RPC, trace: (event: string) => void) {
+  // A volume read can have many pending chunks on the same worker.
+  if (pendingPings.has(rpc)) return;
+  const timer = setTimeout(
+    () => trace("main chunk worker ping still unanswered after 5s"),
+    5000,
+  );
+  pendingPings.set(rpc, { timer, trace });
+  trace("main chunk worker ping requested");
+  rpc.invoke(PING, {});
+}
+
+export function enableChunkWorkerTracing(rpc: RPC, worker: Worker) {
+  worker.addEventListener("error", (event) => {
+    console.info(
+      `[volume-trace] main chunk worker error message=${JSON.stringify(event.message)} file=${JSON.stringify(event.filename)} line=${event.lineno}:${event.colno}`,
+    );
+  });
+  worker.addEventListener("messageerror", () => {
+    console.info("[volume-trace] main chunk worker messageerror");
+  });
   rpc.invoke(ENABLE, {});
 }
 

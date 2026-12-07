@@ -16,6 +16,7 @@
 
 import { debounce } from "lodash-es";
 import { ChunkState } from "#src/chunk_manager/base.js";
+import { pingChunkWorker } from "#src/chunk_manager/chunk_trace.js";
 import type {
   ChunkManager,
   ChunkRequesterState,
@@ -701,6 +702,7 @@ export abstract class SliceViewChunkSource<
           trace(
             `frontend read still pending rpcReplied=${rpcReplied} chunkArrived=${chunkArrived} cacheState=${chunk === undefined ? "missing" : ChunkState[chunk.state]}`,
           );
+          pingChunkWorker(this.rpc!, trace);
         }, 5000)
       : undefined;
     try {

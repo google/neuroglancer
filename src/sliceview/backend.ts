@@ -538,11 +538,12 @@ registerPromiseRPC(
     x: { this: RPC; source: number; chunkGridPosition: Float32Array },
     progressOptions,
   ): RPCPromise<void> {
+    const trace = getChunkWorkerTrace(this, x.source, x.chunkGridPosition);
+    trace?.("chunk RPC entered");
     const source = this.get(x.source) as SliceViewChunkSourceBackend;
     const { chunkManager } = source;
     const chunk = source.getChunk(x.chunkGridPosition);
     const key = chunk.key!;
-    const trace = getChunkWorkerTrace(this, x.source, x.chunkGridPosition);
     trace?.(`chunk RPC received state=${ChunkState[chunk.state]}`);
     if (chunk.state <= ChunkState.SYSTEM_MEMORY) {
       // Already available on frontend.

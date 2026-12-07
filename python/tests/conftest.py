@@ -35,7 +35,7 @@ def pytest_addoption(parser):
         default=False,
         help=(
             "Show webdriver debug logs and trace screenshots, shared state, "
-            "title updates, and volume reads"
+            "title updates, volume reads, and chunk worker responsiveness"
         ),
     )
     parser.addoption(

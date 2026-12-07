@@ -125,7 +125,10 @@ const viewer = ((<any>window).viewer = makeDefaultViewer({
   resetStateWhenEmpty: false,
   credentialsManager: new CachingCredentialsManager(credentialsManager),
 }));
-if (traceVolumes) enableChunkWorkerTracing(viewer.dataContext.rpc);
+if (traceVolumes) {
+  const { rpc, worker } = viewer.dataContext;
+  enableChunkWorkerTracing(rpc, worker);
+}
 
 const pythonDataSource = viewer.dataSourceProvider.dataSources.get(
   "python",
