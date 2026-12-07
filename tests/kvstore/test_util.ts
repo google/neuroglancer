@@ -24,13 +24,27 @@ import { sharedKvStoreContextFixture } from "#tests/fixtures/shared_kvstore_cont
 
 export const sharedKvStoreContext = sharedKvStoreContextFixture();
 
-export function testRead(url: Fixture<string>) {
+export function testRead(url: Fixture<string>, traceMissingRead?: string) {
   test("read not found", async () => {
-    expect(
-      await (
-        await sharedKvStoreContext()
-      ).kvStoreContext.read(`${await url()}missing`),
-    ).toBe(undefined);
+    const trace =
+      traceMissingRead === undefined
+        ? undefined
+        : (message: string) =>
+            console.info(`[ocdbt-read-timing] ${traceMissingRead} ${message}`);
+    const started = performance.now();
+    trace?.("fixture setup started");
+    const { kvStoreContext } = await sharedKvStoreContext();
+    const key = `${await url()}missing`;
+    const lookupStarted = performance.now();
+    trace?.(
+      `fixture setup completed in ${Math.round(lookupStarted - started)}ms`,
+    );
+    trace?.("lookup started");
+    const response = await kvStoreContext.read(key);
+    trace?.(
+      `lookup completed in ${Math.round(performance.now() - lookupStarted)}ms`,
+    );
+    expect(response).toBe(undefined);
   });
   test("read full", async () => {
     const response = await (
@@ -192,8 +206,8 @@ export function testList(url: Fixture<string>) {
   });
 }
 
-export function testKvStore(url: Fixture<string>) {
-  testRead(url);
+export function testKvStore(url: Fixture<string>, traceMissingRead?: string) {
+  testRead(url, traceMissingRead);
   testList(url);
 }
 

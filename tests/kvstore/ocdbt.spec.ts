@@ -38,6 +38,9 @@ const BASE_URL = `${TEST_DATA_SERVER}kvstore/ocdbt/files_min_arity.ocdbt/`;
 describe.for(["files_high_arity", "files_min_arity"])("%s", (name) => {
   testKvStore(
     async () => `${TEST_DATA_SERVER}kvstore/ocdbt/${name}.ocdbt/|ocdbt:`,
+    process.env.NEUROGLANCER_TRACE_OCDBT_SOCKET_ERRORS === "1"
+      ? name
+      : undefined,
   );
 });
 
