@@ -85,6 +85,11 @@ import { MultiToolPaletteState } from "#src/ui/tool_palette.js";
 import { encodeStateAsFragment } from "#src/ui/url_hash_binding.js";
 import { ViewerChrome } from "#src/ui/viewer_chrome.js";
 import { ViewerSettingsPanelState } from "#src/ui/viewer_settings.js";
+import {
+  VIEWER_TOP_ROW_CONFIG_OPTIONS,
+  VIEWER_UI_CONFIG_OPTIONS,
+  VIEWER_UI_CONTROL_CONFIG_OPTIONS,
+} from "#src/ui/viewer_ui_options.js";
 import { AutomaticallyFocusedElement } from "#src/util/automatic_focus.js";
 import { setClipboard } from "#src/util/clipboard.js";
 import { TrackableRGB } from "#src/util/color.js";
@@ -132,35 +137,11 @@ export class InputEventBindings extends DataPanelInputEventBindings {
   global = new EventActionMap();
 }
 
-export const VIEWER_TOP_ROW_CONFIG_OPTIONS = [
-  "showHelpButton",
-  "showSettingsButton",
-  "showEditStateButton",
-  "showScreenshotButton",
-  "showToolPaletteButton",
-  "showLayerListPanelButton",
-  "showSelectionPanelButton",
-  "showLayerSidePanelButton",
-  "showLocation",
-  "showAnnotationToolStatus",
-  "showCopyUrlButton",
-] as const;
-
-export const VIEWER_UI_CONTROL_CONFIG_OPTIONS = [
-  ...VIEWER_TOP_ROW_CONFIG_OPTIONS,
-  "showLayerPanel",
-  "showLayerHoverValues",
-  "showPanelControls",
-] as const;
-
-export const VIEWER_UI_CONFIG_OPTIONS = [
-  ...VIEWER_UI_CONTROL_CONFIG_OPTIONS,
-  "showTopBar",
-  "showUIControls",
-  "showPanelBorders",
-  "showAllDimensionPlotBounds",
-  "pickRadius",
-] as const;
+export {
+  VIEWER_TOP_ROW_CONFIG_OPTIONS,
+  VIEWER_UI_CONFIG_OPTIONS,
+  VIEWER_UI_CONTROL_CONFIG_OPTIONS,
+};
 
 export type ViewerUIConfiguration = {
   [Key in (typeof VIEWER_UI_CONFIG_OPTIONS)[number]]: Key extends "pickRadius"
