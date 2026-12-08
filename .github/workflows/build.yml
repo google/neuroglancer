@@ -192,7 +192,8 @@ jobs:
               sudo -A apt-get update
               sudo -A apt-get install -y gdb
             fi
-            args+=(--firefox-stack-dir "$RUNNER_TEMP/firefox-native-stacks")
+            # Keep the existing directory from being mistaken for a test path on retry.
+            args+=("--firefox-stack-dir=$RUNNER_TEMP/firefox-native-stacks")
           fi
           status=0
           uvx nox -s test_xvfb -- "${args[@]}" --cache-clear || status=$?
