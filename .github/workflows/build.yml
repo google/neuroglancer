@@ -204,6 +204,21 @@ jobs:
             echo "::endgroup::"
           fi
           exit "$status"
+      - name: Record Firefox native stack build metadata
+        if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug' }}
+        shell: bash
+        run: |
+          stack_dir="$RUNNER_TEMP/firefox-native-stacks"
+          if [[ ! -d $stack_dir ]]; then
+            exit 0
+          fi
+          {
+            dpkg-query -W -f='Package: ${Package}\nVersion: ${Version}\nArchitecture: ${Architecture}\n' firefox
+            for binary in /usr/lib/firefox/{firefox,libxul.so}; do
+              printf '\n%s\n' "$binary"
+              readelf --notes --wide "$binary" | grep 'Build ID:'
+            done
+          } | tee "$stack_dir/firefox-build-metadata.txt"
       - name: Upload Firefox native stacks
         if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
