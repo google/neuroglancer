@@ -56,6 +56,78 @@ export function invertAffine(rows: number[][]): number[][] {
   );
 }
 
+/**
+ * Voxel size of a warped grid along each of its dimensions, from the moving
+ * grid it samples: `chunkToModel` maps moving voxel coordinates (n of them) to
+ * the warped dimensions, one row of [linear | translation] per dimension;
+ * `matched[k]` says whether dimension k has a row (the others take
+ * `fallback[k]`).
+ *
+ * The size along k is 1 / ‖column k of the inverse map‖₂: the moving voxels
+ * crossed per unit length along k, combined in quadrature. For an axis-aligned
+ * grid, or any rotation of an isotropic one, this equals the moving voxel's
+ * own extent along k (‖row k‖₂). Unlike that row norm, it does not let a
+ * coarse moving axis that is slightly oblique to k set the size: serial
+ * sections 100 µm apart, tilted ~5° to a coronal plane, would otherwise give
+ * that plane ~9.5 µm voxels instead of the sections' 0.35 µm pixels.
+ */
+export function warpedVoxelSize(
+  chunkToModel: number[][],
+  matched: boolean[],
+  fallback: number[],
+  n: number,
+): number[] {
+  const rows = chunkToModel.filter((_, k) => matched[k]);
+  let inv: number[][] | undefined;
+  if (rows.length === n) {
+    try {
+      inv = invertAffine(rows);
+    } catch {
+      inv = undefined;
+    }
+  }
+  let col = 0;
+  return chunkToModel.map((row, k) => {
+    if (!matched[k]) return fallback[k];
+    const c = col++;
+    if (inv !== undefined) {
+      const perUnit = Math.hypot(...inv.map((r) => r[c]));
+      if (perUnit > 0) return 1 / perUnit;
+    }
+    return Math.hypot(...row.slice(0, n));
+  });
+}
+
+/**
+ * A warped level's voxel size (`size`, from `warpedVoxelSize` of its moving
+ * scale) with each displaced dimension kept at its finest size (`base`, the
+ * finest level's) until the level's finest displaced dimension catches up, as
+ * anisotropic pyramids are usually built. Sizes are in each dimension's own
+ * model units; `scale[i]` converts dimension i to a common physical unit, and
+ * dimensions without one (`scale[i]` undefined) are left as they are.
+ *
+ * A dimension can be fine at the finest level only because the moving grid is
+ * oblique to it (serial sections tilted to the coronal plane resolve ~4 µm
+ * along it, through their 0.35 µm rows) and then coarsens with the moving
+ * scale; left as is, a slice view zoomed out to a few µm per pixel would refine
+ * it, and so the in-plane dimensions, down to the finest level.
+ */
+export function capWarpedVoxelSize(
+  size: number[],
+  base: number[],
+  displaced: boolean[],
+  scale: (number | undefined)[],
+): number[] {
+  const capped = (i: number) => displaced[i] && scale[i] !== undefined;
+  let finest = Number.POSITIVE_INFINITY;
+  size.forEach((v, i) => {
+    if (capped(i)) finest = Math.min(finest, v * scale[i]!);
+  });
+  return size.map((v, i) =>
+    capped(i) ? Math.min(v, Math.max(base[i], finest / scale[i]!)) : v,
+  );
+}
+
 /** The 3 rows of a row-major 4x4. */
 export function rowsOf4(m: ArrayLike<number>): number[][] {
   return [0, 1, 2].map((i) =>
