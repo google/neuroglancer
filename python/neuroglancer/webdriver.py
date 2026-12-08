@@ -208,7 +208,11 @@ class WebdriverBase:
         options.enable_bidi = True
         self.driver = selenium.webdriver.Firefox(
             options=options,
-            service=Service(service_args=["--log", "debug"], log_output=2)
+            # Selenium closes its log output on shutdown.
+            service=Service(
+                service_args=["--log", "debug"],
+                log_output=os.fdopen(os.dup(2), "wb"),
+            )
             if self.debug
             else None,
         )

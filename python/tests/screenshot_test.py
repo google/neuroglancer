@@ -16,6 +16,8 @@
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -24,6 +26,36 @@ import neuroglancer
 import numpy as np
 import pytest
 from neuroglancer.webdriver import Webdriver, WebdriverBase
+
+
+def test_firefox_debug_service_preserves_stderr():
+    pytest.importorskip("selenium.webdriver")
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+from unittest.mock import Mock, patch
+
+from neuroglancer.webdriver import WebdriverBase
+
+def launch(*, options, service):
+    service.process = None
+    return Mock(quit=service.stop)
+
+with patch("selenium.webdriver.Firefox", launch):
+    with WebdriverBase(browser="firefox", debug=True, print_logs=False):
+        pass
+    sys.stderr.buffer.write(b"late browser diagnostic")
+""",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == "late browser diagnostic"
 
 
 def test_firefox_stdout_delivers_worker_trace_without_bidi(monkeypatch):
