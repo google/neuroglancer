@@ -18,6 +18,7 @@ import type { AsyncComputationSpec } from "#src/async_computation/index.js";
 
 let numWorkers = 0;
 const freeWorkers: Worker[] = [];
+const workersAwaitingReady = new Set<number>();
 type TaskTrace = (event: string, checkpoint?: boolean) => void;
 const workerState = new WeakMap<Worker, { id: number; taskId?: number }>();
 const pendingTasks = new Map<
@@ -65,7 +66,10 @@ function returnWorker(worker: Worker) {
 
 function launchWorker(trace?: TaskTrace) {
   const state: { id: number; taskId?: number } = { id: ++numWorkers };
-  trace?.(`worker=${state.id} constructor starting`, true);
+  trace?.(
+    `worker=${state.id} constructor starting awaitingReady=[${Array.from(workersAwaitingReady).join(",")}]`,
+    true,
+  );
   // Note: For compatibility with multiple bundlers, a browser-compatible URL
   // must be used with `new URL`, which means a Node.js subpath import like
   // "#src/async_computation.bundle.js" cannot be used.
@@ -74,6 +78,7 @@ function launchWorker(trace?: TaskTrace) {
     new URL("../async_computation.bundle.js", import.meta.url),
     { type: "module" },
   );
+  workersAwaitingReady.add(state.id);
   trace?.(`worker=${state.id} constructor returned`, true);
   workerState.set(worker, state);
   let ready = false;
@@ -97,6 +102,7 @@ function launchWorker(trace?: TaskTrace) {
     // First message indicates worker is ready.
     if (!ready) {
       ready = true;
+      workersAwaitingReady.delete(state.id);
       traceWorkerEvent("ready");
       returnWorker(worker);
       return;
