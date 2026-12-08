@@ -13,13 +13,56 @@
 # limitations under the License.
 """Tests basic screenshot functionality."""
 
+import json
+import os
+import re
+import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import neuroglancer
 import numpy as np
 import pytest
-from neuroglancer.webdriver import Webdriver
+from neuroglancer.webdriver import Webdriver, WebdriverBase
+
+
+def test_firefox_stdout_delivers_worker_trace_without_bidi(monkeypatch):
+    selenium_webdriver = pytest.importorskip("selenium.webdriver")
+    driver = Mock(capabilities={})
+    outputs = []
+
+    def launch(*, options, service):
+        capabilities = options.to_capabilities()
+        assert capabilities["webSocketUrl"] is False
+        assert capabilities["moz:debuggerAddress"] is False
+        assert capabilities["moz:firefoxOptions"]["prefs"][
+            "devtools.console.stdout.content"
+        ]
+        outputs.append(os.fdopen(os.dup(service.log_output.fileno()), "wb"))
+        return driver
+
+    monkeypatch.setattr(selenium_webdriver, "Firefox", launch)
+    webdriver = WebdriverBase(
+        browser="firefox", firefox_console_stdout=True, print_logs=False
+    )
+    message = (
+        "[volume-trace] browser main chunk worker ping still unanswered after 5s "
+        'lastWorkerEvent="worker=1 constructor starting awaitingReady=[]"'
+    )
+    observed = []
+    done = threading.Event()
+
+    def record(log):
+        observed.append(log.text)
+        done.set()
+
+    with outputs[0] as output, webdriver.log_listener(record):
+        with webdriver.wait_for_log_message(re.escape(message), timeout=3):
+            output.write(f"console.info: {json.dumps(message)}\n".encode())
+            output.flush()
+        assert done.wait(3)
+    assert observed == [message]
+    assert not driver.script.mock_calls
 
 
 @pytest.mark.parametrize("debug", [True, False])

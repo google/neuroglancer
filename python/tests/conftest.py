@@ -14,8 +14,12 @@
 
 import os
 import pathlib
+import re
+import subprocess
+import sys
 import threading
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 
 import neuroglancer.static_file_server
 import neuroglancer.webdriver
@@ -79,15 +83,110 @@ def pytest_addoption(parser):
         "--failure-screenshot-dir",
         help="Save screenshots to specified directory in case of test failures.",
     )
+    parser.addoption(
+        "--firefox-stack-dir",
+        type=pathlib.Path,
+        help="Save Linux Firefox native stacks when a decode worker constructor stalls.",
+    )
+    parser.addoption(
+        "--firefox-no-bidi",
+        action="store_true",
+        help="Use classic Firefox WebDriver and read console traces from stdout.",
+    )
+
+
+def _capture_firefox_stacks(browser_pid: int, output_dir: pathlib.Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    processes: dict[int, list[tuple[int, bool]]] = {}
+    with (output_dir / f"firefox-{browser_pid}-capture.log").open("w") as log:
+        try:
+            listing = subprocess.check_output(
+                ["ps", "-ww", "-eo", "pid=,ppid=,args="],
+                text=True,
+                timeout=3,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Could not enumerate Firefox children: {error}", file=log)
+            listing = ""
+
+        for line in listing.splitlines():
+            pid_text, ppid_text, *args = line.split()
+            processes.setdefault(int(ppid_text), []).append(
+                (int(pid_text), "-contentproc" in args)
+            )
+        targets = [browser_pid]
+        descendants = [browser_pid]
+        while descendants:
+            for pid, is_content in processes.get(descendants.pop(), ()):
+                descendants.append(pid)
+                if is_content:
+                    targets.append(pid)
+
+        print(f"Attempting native stacks for Firefox PIDs {targets}", file=log)
+        print(f"Firefox native-stack capture: PIDs {targets}", file=sys.stderr)
+
+    def capture(pid: int) -> None:
+        role = "browser" if pid == browser_pid else "child"
+        with (output_dir / f"firefox-{browser_pid}-{role}-{pid}.txt").open("w") as log:
+            print(f"Firefox {role} process {pid}", file=log, flush=True)
+            try:
+                result = subprocess.run(
+                    [
+                        "sudo",
+                        "-A",
+                        "timeout",
+                        "--kill-after=1s",
+                        "8s",
+                        "gdb",
+                        "-nx",
+                        "-batch",
+                        "--pid",
+                        str(pid),
+                        "-iex",
+                        "set auto-load off",
+                        "-iex",
+                        "set debuginfod enabled off",
+                        "-ex",
+                        "set print frame-arguments none",
+                        "-ex",
+                        "thread apply all bt 40",
+                        "-ex",
+                        "info proc mappings",
+                        "-ex",
+                        "detach",
+                    ],
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
+                print(f"GDB command exit status: {result.returncode}", file=log)
+            except OSError as error:
+                print(f"Could not start GDB: {error}", file=log)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        for _ in executor.map(capture, targets):
+            pass
 
 
 def _setup_webdriver(request, cls):
+    stack_dir = request.config.getoption("--firefox-stack-dir")
+    if stack_dir is not None and (
+        sys.platform != "linux"
+        or request.config.getoption("--browser") != "firefox"
+        or not request.config.getoption("--debug-webdriver")
+    ):
+        raise pytest.UsageError(
+            "--firefox-stack-dir requires Linux, --browser firefox, and --debug-webdriver"
+        )
+
     webdriver = cls(
         headless=request.config.getoption("--headless"),
         docker=request.config.getoption("--webdriver-docker"),
         debug=request.config.getoption("--debug-webdriver"),
         browser=request.config.getoption("--browser"),
         browser_binary_path=request.config.getoption("--browser-binary-path"),
+        firefox_console_stdout=request.config.getoption("--firefox-no-bidi"),
     )
 
     # Note: Regular atexit functions are run only after non-daemon threads are joined.
@@ -97,6 +196,31 @@ def _setup_webdriver(request, cls):
     # The `threading._register_atexit` function registers an early atexit callback to be
     # invoked *before* non-daemon threads are joined.
     threading._register_atexit(webdriver.driver.quit)
+    if stack_dir is not None:
+        pid = webdriver.driver.capabilities.get("moz:processID")
+        if not isinstance(pid, int) or pid <= 1:
+            raise RuntimeError("Firefox did not report a valid moz:processID")
+        stall = re.compile(
+            r"^\[volume-trace\] browser main chunk worker ping still unanswered "
+            r"after 5s heartbeatAdvanced=false \S+ independentProbeReplied=false "
+            r'rpcPingHandled=false lastWorkerEvent="[^"]* constructor starting\b'
+        )
+        capture_lock = threading.Lock()
+
+        def on_log(log: neuroglancer.webdriver.ConsoleLogEntry) -> None:
+            # Capture once per browser without blocking log delivery.
+            if (
+                log.text
+                and stall.match(log.text)
+                and capture_lock.acquire(blocking=False)
+            ):
+                threading.Thread(
+                    target=_capture_firefox_stacks,
+                    args=(pid, stack_dir),
+                    daemon=True,
+                ).start()
+
+        webdriver.add_log_listener(on_log)
     return webdriver
 
 

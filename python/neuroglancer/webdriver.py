@@ -14,13 +14,15 @@
 """Interface for controlling a browser that runs Neuroglancer."""
 
 import contextlib
+import json
+import os
 import re
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from itertools import islice
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TextIO
 from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
@@ -31,6 +33,21 @@ else:
     ConsoleLogEntry = None
 
 LogListener = Callable[[ConsoleLogEntry], None]
+
+
+def _parse_firefox_console_line(line: str) -> tuple[str, str] | None:
+    match = re.fullmatch(r"console\.(\w+): (.*)", line.rstrip("\n"))
+    if match is None:
+        return None
+    method, text = match.groups()
+    # Firefox prints single string arguments as quoted JavaScript source.
+    if text.startswith('"'):
+        try:
+            text = json.loads(text)
+        except json.JSONDecodeError:
+            # Multiple arguments and non-JSON JavaScript values are printed raw.
+            pass
+    return method, text
 
 
 def _source_shape(value: object) -> str:
@@ -104,6 +121,7 @@ class WebdriverBase:
         docker=False,
         print_logs=True,
         extra_command_line_args: Sequence[str] | None = None,
+        firefox_console_stdout: bool = False,
     ):
         self.headless = headless
         self.browser = browser
@@ -115,6 +133,11 @@ class WebdriverBase:
         )
         self.debug = debug
         self.browser_binary_path = browser_binary_path
+        if firefox_console_stdout and browser != "firefox":
+            raise ValueError("firefox_console_stdout requires Firefox")
+        self._firefox_console_stdout = firefox_console_stdout
+        self._stdout_listeners: list[LogListener] = []
+        self._stdout_listener_lock = threading.Lock()
 
         self._closed = False
         self._init_driver()
@@ -157,6 +180,31 @@ class WebdriverBase:
         options.arguments.extend(self.extra_command_line_args)
         if self.browser_binary_path:
             options.binary_location = self.browser_binary_path
+        if self._firefox_console_stdout:
+            options.enable_bidi = False
+            options.set_capability("moz:debuggerAddress", False)
+            options.set_preference("devtools.console.stdout.content", True)
+            read_fd, write_fd = os.pipe()
+            threading.Thread(
+                target=self._read_firefox_console,
+                args=(os.fdopen(read_fd, encoding="utf-8", errors="replace"),),
+                daemon=True,
+            ).start()
+            with os.fdopen(write_fd, "wb") as output:
+                self.driver = selenium.webdriver.Firefox(
+                    options=options,
+                    service=Service(
+                        service_args=["--log", "debug"] if self.debug else None,
+                        log_output=output,
+                    ),
+                )
+            if self.driver.capabilities.get(
+                "webSocketUrl"
+            ) or self.driver.capabilities.get("moz:debuggerAddress"):
+                self.driver.quit()
+                raise RuntimeError("Firefox unexpectedly enabled remote debugging")
+            return
+
         options.enable_bidi = True
         self.driver = selenium.webdriver.Firefox(
             options=options,
@@ -164,6 +212,30 @@ class WebdriverBase:
             if self.debug
             else None,
         )
+
+    def _read_firefox_console(self, stream: TextIO) -> None:
+        from selenium.webdriver.common.bidi.log import ConsoleLogEntry
+
+        with stream:
+            for line in stream:
+                entry = _parse_firefox_console_line(line)
+                if entry is None:
+                    if self.debug:
+                        print(line, end="", file=sys.stderr, flush=True)
+                    continue
+                method, text = entry
+                log = ConsoleLogEntry(
+                    level=method,
+                    text=text,
+                    timestamp=str(time.time_ns() // 1_000_000),
+                    method=method,
+                    args=[],
+                    type_="console",
+                )
+                with self._stdout_listener_lock:
+                    listeners = tuple(self._stdout_listeners)
+                for listener in listeners:
+                    listener(log)
 
     def _init_driver(self):
         if self.browser == "chrome":
@@ -183,6 +255,16 @@ class WebdriverBase:
         self._closed = True
 
     def add_log_listener(self, listener: LogListener) -> Callable[[], None]:
+        if self._firefox_console_stdout:
+            with self._stdout_listener_lock:
+                self._stdout_listeners.append(listener)
+
+            def unregister_stdout():
+                with self._stdout_listener_lock:
+                    self._stdout_listeners.remove(listener)
+
+            return unregister_stdout
+
         console_id = self.driver.script.add_console_message_handler(listener)
         error_id = self.driver.script.add_javascript_error_handler(listener)
 

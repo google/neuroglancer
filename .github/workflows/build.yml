@@ -134,14 +134,18 @@ jobs:
   # Windows, this only runs tests that do not require a browser, since a working
   # headless WebGL2 implementation is not available on Github actions.
   python-tests:
+    name: python-tests (${{ matrix.python-version }}, ${{ matrix.os }}${{ matrix.transport == 'stdout' && ', no BiDi' || '' }})
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
     strategy:
+      fail-fast: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug') }}
       matrix:
         python-version:
           - "3.11"
           - "3.13"
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-2025-vs2026","macos-latest"]') }}
+        transport: [bidi]
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug' && '[{"python-version":"3.11","os":"ubuntu-latest","transport":"stdout"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -174,10 +178,22 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 15
         shell: bash
+        env:
+          FIREFOX_TRACE_TRANSPORT: ${{ matrix.transport }}
         run: |
           args=(--browser firefox --debug-webdriver --force-reruns=0
                 --timeout-method=signal --tb=long -x
                 -o "cache_dir=$RUNNER_TEMP/pytest-browser-diagnostics")
+          if [[ $FIREFOX_TRACE_TRANSPORT == stdout ]]; then
+            args+=(--firefox-no-bidi)
+          fi
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF == refs/heads/cj-python-browser-timeout-debug ]]; then
+            if ! command -v gdb >/dev/null; then
+              sudo -A apt-get update
+              sudo -A apt-get install -y gdb
+            fi
+            args+=(--firefox-stack-dir "$RUNNER_TEMP/firefox-native-stacks")
+          fi
           status=0
           uvx nox -s test_xvfb -- "${args[@]}" --cache-clear || status=$?
           if [[ $status != 0 ]]; then
@@ -187,6 +203,14 @@ jobs:
             echo "::endgroup::"
           fi
           exit "$status"
+      - name: Upload Firefox native stacks
+        if: ${{ !cancelled() && runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cj-python-browser-timeout-debug' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: firefox-native-stacks-py${{ matrix.python-version }}-${{ matrix.transport }}-attempt${{ github.run_attempt }}
+          path: ${{ runner.temp }}/firefox-native-stacks/
+          if-no-files-found: ignore
+          retention-days: 7
       # Verify that editable install works
       - name: Test in editable form
         timeout-minutes: 5
