@@ -49,12 +49,14 @@ import {
   VolumeChunkSource,
 } from "#src/sliceview/volume/frontend.js";
 import {
+  capWarpedVoxelSize,
   composeAffine,
   fullRowMajor,
   invertAffine,
   mul4,
   rowsOf4,
   spatialSubmatrix,
+  warpedVoxelSize,
 } from "#src/sliceview/volume/warp/affine.js";
 import {
   WarpedVolumeChunkSourceParameters,
@@ -211,10 +213,11 @@ export class WarpedMultiscaleVolumeChunkSource extends MultiscaleVolumeChunkSour
     });
     const rank = F + passChunkDims.length;
     const voxelSizeOf = (chunkToModel: number[][]) =>
-      chunkToModel.map((row, k) =>
-        geometry.movingOutputDims[k] === -1
-          ? geometry.fieldSpacing[k]
-          : Math.hypot(...row.slice(0, n)),
+      warpedVoxelSize(
+        chunkToModel,
+        chunkToModel.map((_, k) => geometry.movingOutputDims[k] !== -1),
+        geometry.fieldSpacing,
+        n,
       );
     const numDisplaced = geometry.displaced.filter((d) => d).length;
     // Warped scales: one per moving scale, then coarser ones sampled from the
@@ -245,12 +248,21 @@ export class WarpedMultiscaleVolumeChunkSource extends MultiscaleVolumeChunkSour
         levels.push({ movingScale: coarsest, factor });
       }
     }
+    const baseVoxelSize = voxelSizeOf(chunkToModelOf(movingScales[0]));
     const sources = levels.map(({ movingScale, factor }) => {
       const chunkToModel = chunkToModelOf(movingScale);
       // Voxel size of this scale along each field dimension; coarser scales
-      // coarsen the displaced dimensions only.
-      const voxelSize = voxelSizeOf(chunkToModel).map((v, i) =>
-        geometry.displaced[i] ? v * factor : v,
+      // coarsen the displaced dimensions only, each kept at its finest size
+      // until the scale's finest dimension catches up.
+      const voxelSize = capWarpedVoxelSize(
+        voxelSizeOf(chunkToModel).map((v, i) =>
+          geometry.displaced[i] ? v * factor : v,
+        ),
+        baseVoxelSize,
+        geometry.displaced,
+        geometry.scales.map((s, i) =>
+          geometry.modelSpace.units[i] === "m" ? s : undefined,
+        ),
       );
       const upperVoxelBound = Float32Array.from([
         ...[...Array(F).keys()].map((i) =>
