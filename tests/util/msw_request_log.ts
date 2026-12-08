@@ -32,6 +32,7 @@ export function mswRequestLog(
   msw: SetupApi<LifeCycleEventsMap>,
   options: {
     redact?: string[];
+    trace?: (message: string) => void;
   } = {},
 ) {
   const redactPatterns = [
@@ -43,6 +44,13 @@ export function mswRequestLog(
     "g",
   );
   const redact = (s: string) => s.replaceAll(redactRegexp, "*");
+  const trace = (request: Request, requestId: string, event: string) => {
+    if (options.trace === undefined) return;
+    const { origin, pathname } = new URL(request.url);
+    options.trace(
+      `request=${requestId} ${request.method} ${redact(origin + pathname)} ${event}`,
+    );
+  };
   const getHeaders = (headers: Headers): { headers?: string[] } => {
     const list: string[] = [];
     for (const [name, value] of headers.entries()) {
@@ -76,6 +84,11 @@ export function mswRequestLog(
     const resolvers = outstandingRequests.get(requestId);
     if (resolvers === undefined) return;
     outstandingRequests.delete(requestId);
+    trace(
+      request,
+      requestId,
+      `response event received status=${response.status}`,
+    );
     request = request.clone();
     response = response.clone();
     const entry: RequestLogEntry = {
@@ -90,6 +103,7 @@ export function mswRequestLog(
       },
     };
     resolvers.resolve(entry);
+    trace(request, requestId, "log entry resolved");
   };
   const requestHandler = ({
     request,
@@ -104,10 +118,11 @@ export function mswRequestLog(
     const { promise, resolve } = Promise.withResolvers<RequestLogEntry>();
     outstandingRequests.set(requestId, { resolve });
     log.push(promise);
+    trace(request, requestId, "request started");
   };
   // request:start event is always sequenced before the `fetch` resolves, but
   // `response:*` events sometimes don't. To avoid missing events, log entries
-  // are added on `response:start` and resolved by the corresponding
+  // are added on `request:start` and resolved by the corresponding
   // `response:*` event.
   msw.events.on("request:start", requestHandler);
   msw.events.on("response:mocked", handler);

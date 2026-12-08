@@ -39,8 +39,10 @@ afterEach(() => {
 });
 
 test("login", async () => {
+  const trace = (message: string) => console.log(`[ngauth-login] ${message}`);
   using requestLog = mswRequestLog(await msw(), {
     redact: ["(?<=neuroglancer=)[a-f0-9]+"],
+    trace,
   });
   (await msw()).use(
     http.get(
@@ -55,15 +57,18 @@ test("login", async () => {
     const readPromise = (await sharedKvStoreContext()).kvStoreContext.read(
       `gs+ngauth+${FAKE_NGAUTH_SERVER}/${BUCKET}/missing`,
     );
-    console.log("Waiting for login");
+    trace("waiting for login");
     const loginButton = await (
       await statusMessageObserver()
     ).waitForButton(/\blogin\b/);
-    console.log("Clicking login");
+    trace("clicking login");
     loginButton.click();
-    console.log("Waiting for read to complete");
+    trace("waiting for first read");
     expect(await readPromise).toBe(undefined);
-    expect.soft(await requestLog.popAll()).toMatchInlineSnapshot(`
+    trace("first read resolved; waiting for request log");
+    const requests = await requestLog.popAll();
+    trace("first request log resolved");
+    expect.soft(requests).toMatchInlineSnapshot(`
         [
           {
             "request": {
@@ -98,13 +103,17 @@ test("login", async () => {
       `);
   }
 
-  // Now that cookies has been set, login is not required.
+  // Now that the cookie has been set, login is not required.
   {
+    trace("starting second read with existing login cookie");
     const readPromise = (await sharedKvStoreContext2()).kvStoreContext.read(
       `gs+ngauth+${FAKE_NGAUTH_SERVER}/${BUCKET}/missing`,
     );
     expect(await readPromise).toBe(undefined);
-    expect(await requestLog.popAll()).toMatchInlineSnapshot(`
+    trace("second read resolved; waiting for request log");
+    const requests = await requestLog.popAll();
+    trace("second request log resolved");
+    expect(requests).toMatchInlineSnapshot(`
         [
           {
             "request": {
