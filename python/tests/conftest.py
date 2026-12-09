@@ -86,7 +86,10 @@ def pytest_addoption(parser):
     parser.addoption(
         "--firefox-stack-dir",
         type=pathlib.Path,
-        help="Save Linux Firefox native stacks when a decode worker constructor stalls.",
+        help=(
+            "Save Linux Firefox native stacks on a constructor-stall trace with "
+            "--debug-webdriver, or on a test timeout without it (signal method only)."
+        ),
     )
     parser.addoption(
         "--firefox-no-bidi",
@@ -169,24 +172,32 @@ def _capture_firefox_stacks(browser_pid: int, output_dir: pathlib.Path) -> None:
             pass
 
 
+def _firefox_browser_pid(webdriver: neuroglancer.webdriver.WebdriverBase) -> int:
+    pid = webdriver.driver.capabilities.get("moz:processID")
+    if not isinstance(pid, int) or pid <= 1:
+        raise RuntimeError("Firefox did not report a valid moz:processID")
+    return pid
+
+
 def _setup_webdriver(request, cls):
-    stack_dir = request.config.getoption("--firefox-stack-dir")
-    if stack_dir is not None and (
-        sys.platform != "linux"
-        or request.config.getoption("--browser") != "firefox"
-        or not request.config.getoption("--debug-webdriver")
-    ):
-        raise pytest.UsageError(
-            "--firefox-stack-dir requires Linux, --browser firefox, and --debug-webdriver"
-        )
+    config = request.config
+    stack_dir = config.getoption("--firefox-stack-dir")
+    debug = config.getoption("--debug-webdriver")
+    if stack_dir is not None:
+        if sys.platform != "linux" or config.getoption("--browser") != "firefox":
+            raise pytest.UsageError("--firefox-stack-dir requires Linux and Firefox")
+        if not debug and config.getoption("timeout_method", None) != "signal":
+            raise pytest.UsageError(
+                "--firefox-stack-dir without --debug-webdriver requires --timeout-method=signal"
+            )
 
     webdriver = cls(
-        headless=request.config.getoption("--headless"),
-        docker=request.config.getoption("--webdriver-docker"),
-        debug=request.config.getoption("--debug-webdriver"),
-        browser=request.config.getoption("--browser"),
-        browser_binary_path=request.config.getoption("--browser-binary-path"),
-        firefox_console_stdout=request.config.getoption("--firefox-no-bidi"),
+        headless=config.getoption("--headless"),
+        docker=config.getoption("--webdriver-docker"),
+        debug=debug,
+        browser=config.getoption("--browser"),
+        browser_binary_path=config.getoption("--browser-binary-path"),
+        firefox_console_stdout=config.getoption("--firefox-no-bidi"),
     )
 
     # Note: Regular atexit functions are run only after non-daemon threads are joined.
@@ -196,10 +207,8 @@ def _setup_webdriver(request, cls):
     # The `threading._register_atexit` function registers an early atexit callback to be
     # invoked *before* non-daemon threads are joined.
     threading._register_atexit(webdriver.driver.quit)
-    if stack_dir is not None:
-        pid = webdriver.driver.capabilities.get("moz:processID")
-        if not isinstance(pid, int) or pid <= 1:
-            raise RuntimeError("Firefox did not report a valid moz:processID")
+    if stack_dir is not None and debug:
+        pid = _firefox_browser_pid(webdriver)
         stall = re.compile(
             r"^\[volume-trace\] browser main chunk worker ping still unanswered "
             r"after 5s heartbeatAdvanced=false \S+ independentProbeReplied=false "
@@ -259,6 +268,24 @@ def pytest_runtest_makereport(item, call):
     # be "setup", "call", "teardown"
 
     setattr(item, "rep_" + rep.when, rep)
+    stack_dir = item.config.getoption("--firefox-stack-dir")
+    if stack_dir is not None and not item.config.getoption("--debug-webdriver"):
+        webdriver = item.funcargs.get("webdriver")
+        if (
+            webdriver is not None
+            and rep.when == "call"
+            and rep.failed
+            and call.excinfo is not None
+            and call.excinfo.errisinstance(pytest.fail.Exception)
+            and re.fullmatch(
+                r"Timeout \(>[\d.]+s\) from pytest-timeout\.", str(call.excinfo.value)
+            )
+        ):
+            print(
+                f"Capturing Firefox native stacks after timeout: {item.nodeid}",
+                file=sys.stderr,
+            )
+            _capture_firefox_stacks(_firefox_browser_pid(webdriver), stack_dir)
 
 
 # browser-based tests are flaky and can hang, so set a 30 second timeout and retry up to 5 times.
