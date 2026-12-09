@@ -161,11 +161,6 @@ const STATIC_COMMANDS: readonly BuiltinCommand[] = [
     label: "Toggle Settings",
     description: "Show or hide the viewer settings panel.",
   },
-  {
-    id: "new-tool-palette",
-    label: "New Tool Palette",
-    description: "Open a new, empty tool palette.",
-  },
   // Navigation.
   {
     id: "snap",

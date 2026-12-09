@@ -33,6 +33,7 @@ export function colorLayerControl<
   getter: (layer: LayerType) => WatchableValueInterface<Color>,
 ): LayerControlFactory<LayerType, ColorWidget<Color>> {
   return {
+    getWatchableValue: getter,
     makeControl: (layer, context) => {
       const value = getter(layer);
       const control = context.registerDisposer(new ColorWidget(value));
