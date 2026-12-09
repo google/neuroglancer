@@ -228,7 +228,8 @@ const STATIC_COMMANDS: readonly BuiltinCommand[] = [
   {
     id: "undo-annotation-step",
     label: "Undo Annotation Step",
-    description: "Undo the last point added to the in-progress annotation.",
+    description:
+      "Undo the last point of the in-progress annotation, or remove the hovered polyline point.",
   },
   // Actions with no default key binding; before the registry the palette had to
   // special-case these to surface them at all.
