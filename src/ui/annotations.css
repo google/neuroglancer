@@ -44,6 +44,19 @@
   display: contents;
 }
 
+.neuroglancer-annotation-polyline-fold {
+  font-family: sans-serif;
+  font-size: small;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.neuroglancer-annotation-polyline-fold:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
 .neuroglancer-annotation-layer-view {
   display: flex;
   flex-direction: column;
