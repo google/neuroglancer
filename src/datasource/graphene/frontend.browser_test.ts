@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FindPathState,
   GraphConnection,
 } from "#src/datasource/graphene/frontend.js";
+import { StatusMessage } from "#src/status.js";
 import { Uint64Set } from "#src/uint64_set.js";
 
 function setup() {
@@ -55,6 +56,10 @@ function submitFindPath(
   );
 }
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("Graphene Find Path after a split", () => {
   it.each([
     { targetRoot: 4n, stillConnected: true },
@@ -68,6 +73,7 @@ describe("Graphene Find Path after a split", () => {
         getRoot: vi.fn(async (id: bigint) => (id === 1n ? 4n : targetRoot)),
         findPath: vi.fn(async () => centroids),
       };
+      const showStatus = vi.spyOn(StatusMessage, "showTemporaryMessage");
       const submit = vi.fn(() => submitFindPath(state, graph));
       state.triggerPathUpdate.add(submit);
 
@@ -82,6 +88,12 @@ describe("Graphene Find Path after a split", () => {
         [2n, expect.any(AbortSignal)],
       ]);
       await submit.mock.results[0].value;
+      expect(showStatus).toHaveBeenCalledWith(
+        stillConnected
+          ? "Path found!"
+          : "No path found: the anchors are in different segments.",
+        5000,
+      );
       expect(source.rootId).toBe(4n);
       expect(target.rootId).toBe(targetRoot);
       if (stillConnected) {
@@ -118,8 +130,24 @@ describe("Graphene Find Path after a split", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it("reports an empty result instead of reporting success", async () => {
+    const { state } = setup();
+    const showStatus = vi.spyOn(StatusMessage, "showTemporaryMessage");
+    const graph = {
+      getRoot: async () => 3n,
+      findPath: async () => [],
+    };
+    await submitFindPath(state, graph);
+    expect(showStatus).toHaveBeenCalledWith(
+      "No path found between the anchors.",
+      5000,
+    );
+    expect(state.path).toBeUndefined();
+  });
+
   it("ignores a pending result after an anchor is cleared", async () => {
     const { state } = setup();
+    const showStatus = vi.spyOn(StatusMessage, "showTemporaryMessage");
     const { promise, resolve } = Promise.withResolvers<number[][]>();
     const started = Promise.withResolvers<void>();
     const graph = {
@@ -135,6 +163,7 @@ describe("Graphene Find Path after a split", () => {
     resolve([[3, 4, 5]]);
 
     await result;
+    expect(showStatus).not.toHaveBeenCalled();
     expect(state.centroids.value).toEqual([]);
   });
 });

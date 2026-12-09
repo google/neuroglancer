@@ -1838,7 +1838,10 @@ export class GraphConnection extends SegmentationGraphSourceConnection {
       precisionMode: { value: precisionMode },
       centroids,
     } = findPathState;
-    if (!source || !target) return;
+    if (!source || !target) {
+      StatusMessage.showTemporaryMessage("Select both anchors to find a path.");
+      return;
+    }
     const requestSignal = findPathState.startRequest();
     const signal = AbortSignal.any([requestSignal, connectionSignal]);
     const status = new StatusMessage(true);
@@ -1858,7 +1861,13 @@ export class GraphConnection extends SegmentationGraphSourceConnection {
       target.rootId = targetRoot;
       findPathState.changed.dispatch();
       signal.throwIfAborted();
-      if (sourceRoot !== targetRoot) return;
+      if (sourceRoot !== targetRoot) {
+        StatusMessage.showTemporaryMessage(
+          "No path found: the anchors are in different segments.",
+          5000,
+        );
+        return;
+      }
       const result = await this.graph.findPath(
         source,
         target,
@@ -1869,8 +1878,10 @@ export class GraphConnection extends SegmentationGraphSourceConnection {
       signal.throwIfAborted();
       centroids.value = result;
       signal.throwIfAborted();
-      if (result.length)
-        StatusMessage.showTemporaryMessage("Path found!", 5000);
+      StatusMessage.showTemporaryMessage(
+        result.length ? "Path found!" : "No path found between the anchors.",
+        5000,
+      );
     } catch (e) {
       if (signal.aborted) return;
       const message =
@@ -3049,7 +3060,7 @@ class FindPathTool extends LayerTool<SegmentationUserLayer> {
     body.appendChild(
       makeIcon({
         text: "Submit",
-        title: "Submit Find Path",
+        title: "Find or reload the path between the selected anchors",
         onClick: () => {
           submitAction();
         },
@@ -3071,11 +3082,10 @@ class FindPathTool extends LayerTool<SegmentationUserLayer> {
     );
     const label = document.createElement("label");
     const labelText = document.createElement("span");
-    labelText.textContent = "Precision mode: ";
-    label.appendChild(labelText);
+    labelText.textContent = "Precision mode";
     label.title =
       "Precision mode returns a more accurate path, but takes longer.";
-    label.appendChild(checkbox.element);
+    label.append(labelText, checkbox.element);
     body.appendChild(label);
     const annotationElements = document.createElement("div");
     annotationElements.classList.add("find-path-annotations");

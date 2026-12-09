@@ -31,7 +31,9 @@ Checking a Graphene split with Find Path
 
 When a split affects the Graphene **Find Path** anchors, Neuroglancer keeps
 the original source and target and automatically checks which segment now
-contains each one. If they are still connected, the path is redrawn.
+contains each one. If they are still connected, the path is redrawn. If no
+path is found, or if the anchors are now in separate segments, a status
+message reports that outcome.
 
 Use **Submit** or press :kbd:`Enter` in the Find Path tool to retry with the
 same anchors.
