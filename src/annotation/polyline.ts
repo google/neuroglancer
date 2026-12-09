@@ -18,7 +18,9 @@
  * @file Support for rendering polyline annotations.
  */
 
-import type { PolyLine } from "#src/annotation/index.js";
+import type { AnnotationLayerState } from "#src/annotation/annotation_layer_state.js";
+import { getMousePositionInAnnotationCoordinates } from "#src/annotation/annotation_layer_state.js";
+import type { AnnotationId, PolyLine } from "#src/annotation/index.js";
 import { AnnotationType } from "#src/annotation/index.js";
 import type {
   AnnotationRenderContext,
@@ -28,7 +30,10 @@ import {
   AnnotationRenderHelper,
   registerAnnotationTypeRenderHandler,
 } from "#src/annotation/type_handler.js";
+import type { MouseSelectionState } from "#src/layer/index.js";
+import { StatusMessage } from "#src/status.js";
 import { projectPointToLineSegment } from "#src/util/geom.js";
+import { altModifierLabel } from "#src/util/platform.js";
 import {
   defineCircleShader,
   drawCircles,
@@ -340,3 +345,115 @@ registerAnnotationTypeRenderHandler<PolyLine>(AnnotationType.POLYLINE, {
     return oldAnnotation;
   },
 });
+
+enum PolylinePartType {
+  POINT,
+  SEGMENT,
+}
+
+type PolylinePart =
+  | { readonly type: PolylinePartType.POINT; readonly pointIndex: number }
+  | { readonly type: PolylinePartType.SEGMENT; readonly segmentIndex: number };
+
+function getPolylinePart(partIndex: number): PolylinePart {
+  const { linePart, lineIndex, pointIndex } = getPartIndexInfo(partIndex);
+  return linePart === FULL_OBJECT_PICK_OFFSET
+    ? { type: PolylinePartType.SEGMENT, segmentIndex: lineIndex }
+    : { type: PolylinePartType.POINT, pointIndex };
+}
+
+interface HoveredPolyline {
+  readonly annotationLayer: AnnotationLayerState;
+  readonly id: AnnotationId;
+  readonly polyline: PolyLine;
+  readonly part: PolylinePart;
+}
+
+// Returns false when no point of an editable polyline is under the mouse.
+export function removeHoveredPolylinePoint(
+  mouseState: MouseSelectionState,
+): boolean {
+  const hovered = getHoveredPolyline(mouseState);
+  if (hovered?.part.type !== PolylinePartType.POINT) return false;
+  if (hovered.polyline.points.length <= 2) {
+    StatusMessage.showTemporaryMessage(
+      "A polyline needs at least two points. " +
+        `Add a new point with ${altModifierLabel()}+double-click first to delete this point.`,
+    );
+    return true;
+  }
+  const { pointIndex } = hovered.part;
+  replaceHoveredPolyline(hovered, {
+    ...hovered.polyline,
+    points: hovered.polyline.points.filter(
+      (_point, index) => index !== pointIndex,
+    ),
+  });
+  return true;
+}
+
+export function insertPolylinePointAtMouse(mouseState: MouseSelectionState) {
+  const hovered = getHoveredPolyline(mouseState);
+  if (hovered?.part.type !== PolylinePartType.SEGMENT) return;
+  const mousePosition = getMousePositionInAnnotationCoordinates(
+    mouseState,
+    hovered.annotationLayer,
+  );
+  if (mousePosition === undefined) return;
+  const { segmentIndex } = hovered.part;
+  const { points } = hovered.polyline;
+  const segmentStart = points[segmentIndex];
+  const insertedPoint = projectPointToLineSegment(
+    new Float32Array(segmentStart.length),
+    segmentStart,
+    points[segmentIndex + 1],
+    mousePosition,
+  );
+  replaceHoveredPolyline(hovered, {
+    ...hovered.polyline,
+    points: [
+      ...points.slice(0, segmentIndex + 1),
+      insertedPoint,
+      ...points.slice(segmentIndex + 1),
+    ],
+  });
+}
+
+function getHoveredPolyline(
+  mouseState: MouseSelectionState,
+): HoveredPolyline | undefined {
+  if (!mouseState.updateUnconditionally()) return undefined;
+  const { pickedAnnotationLayer: annotationLayer, pickedAnnotationId: id } =
+    mouseState;
+  if (
+    annotationLayer === undefined ||
+    annotationLayer.source.readonly ||
+    id === undefined
+  ) {
+    return undefined;
+  }
+  const reference = annotationLayer.source.getReference(id);
+  try {
+    const annotation = reference.value;
+    if (annotation?.type !== AnnotationType.POLYLINE) return undefined;
+    return {
+      annotationLayer,
+      id,
+      polyline: annotation,
+      part: getPolylinePart(mouseState.pickedOffset),
+    };
+  } finally {
+    reference.dispose();
+  }
+}
+
+function replaceHoveredPolyline(hovered: HoveredPolyline, polyline: PolyLine) {
+  const { source } = hovered.annotationLayer;
+  const reference = source.getReference(hovered.id);
+  try {
+    source.update(reference, polyline);
+    source.commit(reference);
+  } finally {
+    reference.dispose();
+  }
+}

@@ -20,12 +20,16 @@ import type {
   AnnotationSource,
 } from "#src/annotation/index.js";
 import { propertyTypeDataType } from "#src/annotation/index.js";
+import type { MouseSelectionState } from "#src/layer/index.js";
 import type { LayerDataSource } from "#src/layer/layer_data_source.js";
 import type {
   ChunkTransformParameters,
   RenderLayerTransformOrError,
 } from "#src/render_coordinate_transform.js";
-import { getChunkTransformParameters } from "#src/render_coordinate_transform.js";
+import {
+  getChunkPositionFromCombinedGlobalLocalPositions,
+  getChunkTransformParameters,
+} from "#src/render_coordinate_transform.js";
 import { RenderLayerRole } from "#src/renderlayer.js";
 import type { SegmentationDisplayState } from "#src/segmentation_display_state/frontend.js";
 import { TrackableBoolean } from "#src/trackable_boolean.js";
@@ -241,4 +245,27 @@ export class AnnotationLayerState extends RefCounted {
     const { dataSource } = this;
     return dataSource.layer.dataSources.indexOf(dataSource);
   }
+}
+
+export function getMousePositionInAnnotationCoordinates(
+  mouseState: MouseSelectionState,
+  annotationLayer: AnnotationLayerState,
+): Float32Array | undefined {
+  const chunkTransform = annotationLayer.chunkTransform.value;
+  if (chunkTransform.error !== undefined) return undefined;
+  const chunkPosition = new Float32Array(
+    chunkTransform.modelTransform.unpaddedRank,
+  );
+  if (
+    !getChunkPositionFromCombinedGlobalLocalPositions(
+      chunkPosition,
+      mouseState.unsnappedPosition,
+      annotationLayer.localPosition.value,
+      chunkTransform.layerRank,
+      chunkTransform.combinedGlobalLocalToChunkTransform,
+    )
+  ) {
+    return undefined;
+  }
+  return chunkPosition;
 }
