@@ -25,3 +25,13 @@ Topics
    annotation_shaders
    voxel_annotation
    segmentation_shaders
+
+Checking a Graphene split with Find Path
+----------------------------------------
+
+When a split affects the Graphene **Find Path** anchors, Neuroglancer keeps
+the original source and target and automatically checks which segment now
+contains each one. If they are still connected, the path is redrawn.
+
+Use **Submit** or press :kbd:`Enter` in the Find Path tool to retry with the
+same anchors.
