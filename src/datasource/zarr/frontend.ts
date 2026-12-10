@@ -38,6 +38,7 @@ import "#src/datasource/zarr/codec/crc32c/resolve.js";
 import "#src/datasource/zarr/codec/gzip/resolve.js";
 import "#src/datasource/zarr/codec/sharding_indexed/resolve.js";
 import "#src/datasource/zarr/codec/transpose/resolve.js";
+import { getNormalizedDimensionNames } from "#src/datasource/zarr/dimension_names.js";
 import type {
   ArrayMetadata,
   DimensionSeparator,
@@ -225,40 +226,6 @@ interface ZarrMultiscaleInfo {
   dataType: DataType;
   scales: ZarrScaleInfo[];
   baseTransform: Float64Array;
-}
-
-function getNormalizedDimensionNames(
-  names: (string | null)[],
-  zarrVersion: 2 | 3,
-): string[] {
-  const seenNames = new Set<string>();
-  const dimPrefix = zarrVersion === 2 ? "d" : "dim_";
-  return names.map((name, i) => {
-    if (name === null) {
-      let j = i;
-      while (true) {
-        name = `${dimPrefix}${j}`;
-        if (!seenNames.has(name)) {
-          seenNames.add(name);
-          return name;
-        }
-        ++j;
-      }
-    }
-    if (!seenNames.has(name)) {
-      seenNames.add(name);
-      return name;
-    }
-    let j = 1;
-    while (true) {
-      const newName = `${name}${j}`;
-      if (!seenNames.has(newName)) {
-        seenNames.add(newName);
-        return newName;
-      }
-      ++j;
-    }
-  });
 }
 
 function getMultiscaleInfoForSingleArray(
