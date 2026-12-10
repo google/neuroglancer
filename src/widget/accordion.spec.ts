@@ -7,7 +7,6 @@ import {
 
 function makeAccordionOptions(): AccordionOptions {
   return {
-    accordionJsonKey: "test",
     sections: [
       {
         jsonKey: "first",
