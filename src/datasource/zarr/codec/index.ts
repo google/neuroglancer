@@ -14,7 +14,10 @@
  * limitations under the License.
  */
 
-import type { DataType } from "#src/util/data_type.js";
+import {
+  getSourceDataType,
+  isStoredNatively,
+} from "#src/util/source_data_type.js";
 
 export interface Codec {
   name: string;
@@ -58,12 +61,19 @@ export function codecChainSupportsWriting(codecs: CodecChainSpec): boolean {
     codecs[CodecKind.arrayToArray].length === 0 &&
     codecs[CodecKind.bytesToBytes].every((codec) =>
       WRITABLE_BYTES_TO_BYTES_CODECS.has(codec.name),
+    ) &&
+    // A converted type (e.g. float16 held as float32) would need converting
+    // back before it is written.
+    codecs.arrayInfo.every((info) =>
+      isStoredNatively(getSourceDataType(info.sourceDataType)),
     )
   );
 }
 
 export interface CodecArrayInfo {
-  dataType: DataType;
+  // Name in the source data type registry; the codec chain is transferred to the backend by
+  // structured clone, so this cannot be the registry entry itself.
+  sourceDataType: string;
   // Specifies the chunk shape, indexed by logical dimension.
   chunkShape: number[];
 }
