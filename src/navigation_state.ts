@@ -1996,6 +1996,7 @@ abstract class TrackableZoom
   readonly changed = new NullarySignal();
   private curCanonicalVoxelPhysicalSize = 0;
   private value_: number = Number.NaN;
+  private isImplicitDefault = false;
   protected legacyValue_: number = Number.NaN;
 
   /**
@@ -2008,15 +2009,21 @@ abstract class TrackableZoom
   }
 
   set value(value: number) {
+    this.setValue(value, false);
+  }
+
+  private setValue(value: number, isImplicitDefault: boolean) {
     const { canonicalVoxelPhysicalSize } = this;
     if (
       Object.is(value, this.value_) &&
-      canonicalVoxelPhysicalSize === this.curCanonicalVoxelPhysicalSize
+      canonicalVoxelPhysicalSize === this.curCanonicalVoxelPhysicalSize &&
+      this.isImplicitDefault === isImplicitDefault
     ) {
       return;
     }
     this.curCanonicalVoxelPhysicalSize = canonicalVoxelPhysicalSize;
     this.legacyValue_ = Number.NaN;
+    this.isImplicitDefault = isImplicitDefault;
     this.value_ = value;
     this.changed.dispatch();
   }
@@ -2038,6 +2045,7 @@ abstract class TrackableZoom
   set legacyValue(value: number) {
     if (Object.is(value, this.legacyValue_)) return;
     this.value_ = Number.NaN;
+    this.isImplicitDefault = false;
     this.legacyValue_ = value;
     this.curCanonicalVoxelPhysicalSize = 0;
     this.changed.dispatch();
@@ -2084,8 +2092,13 @@ abstract class TrackableZoom
     }
     if (!Number.isNaN(value_)) {
       if (curCanonicalVoxelPhysicalSize !== 0) {
-        this.value_ =
-          value_ * (curCanonicalVoxelPhysicalSize / canonicalVoxelPhysicalSize);
+        const keepDefault =
+          this.isImplicitDefault && !this.rescaleImplicitDefault;
+        if (!keepDefault) {
+          this.value_ =
+            value_ *
+            (curCanonicalVoxelPhysicalSize / canonicalVoxelPhysicalSize);
+        }
         this.curCanonicalVoxelPhysicalSize = canonicalVoxelPhysicalSize;
         this.changed.dispatch();
       }
@@ -2095,8 +2108,14 @@ abstract class TrackableZoom
       return;
     }
     this.curCanonicalVoxelPhysicalSize = canonicalVoxelPhysicalSize;
+    this.isImplicitDefault =
+      !this.rescaleImplicitDefault && Number.isNaN(this.legacyValue_);
     this.value_ = this.getDefaultValue();
     this.changed.dispatch();
+  }
+
+  protected get rescaleImplicitDefault() {
+    return true;
   }
 
   protected abstract getDefaultValue(): number;
@@ -2109,6 +2128,7 @@ abstract class TrackableZoom
   restoreState(obj: any) {
     this.curCanonicalVoxelPhysicalSize = 0;
     this.legacyValue_ = Number.NaN;
+    this.isImplicitDefault = false;
     if (obj === undefined) {
       this.value_ = Number.NaN;
     } else {
@@ -2121,6 +2141,7 @@ abstract class TrackableZoom
     this.curCanonicalVoxelPhysicalSize = 0;
     this.value_ = Number.NaN;
     this.legacyValue_ = Number.NaN;
+    this.isImplicitDefault = false;
     this.changed.dispatch();
   }
 
@@ -2156,12 +2177,21 @@ abstract class TrackableZoom
     if (!Number.isNaN(legacyValue)) {
       this.legacyValue = legacyValue;
     } else {
-      this.setPhysicalScale(source.value, source.canonicalVoxelPhysicalSize);
+      const zoom = source.value;
+      if (source.isImplicitDefault && !this.rescaleImplicitDefault) {
+        this.setValue(zoom, true);
+      } else {
+        this.setPhysicalScale(zoom, source.canonicalVoxelPhysicalSize);
+      }
     }
   }
 }
 
 export class TrackableCrossSectionZoom extends TrackableZoom {
+  protected get rescaleImplicitDefault() {
+    return false;
+  }
+
   protected getDefaultValue() {
     const { legacyValue_ } = this;
     if (Number.isNaN(legacyValue_)) {
