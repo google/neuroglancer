@@ -36,10 +36,10 @@ import {
   MultiToolPaletteManager,
 } from "#src/ui/tool_palette.js";
 import { ViewerSettingsPanel } from "#src/ui/viewer_settings.js";
+import { VIEWER_TOP_ROW_CONFIG_OPTIONS } from "#src/ui/viewer_ui_options.js";
 import type { Borrowed } from "#src/util/disposable.js";
 import { RefCounted } from "#src/util/disposable.js";
 import type { Viewer } from "#src/viewer.js";
-import { VIEWER_TOP_ROW_CONFIG_OPTIONS } from "#src/viewer.js";
 import { AnnotationToolStatusWidget } from "#src/widget/annotation_tool_status.js";
 import { CheckboxIcon } from "#src/widget/checkbox_icon.js";
 import { makeCopyUrlButton } from "#src/widget/copy_button.js";
