@@ -21,9 +21,12 @@ import numpy as np
 
 def _assert_document_title(webdriver, expected):
     state = webdriver.sync()
-    actual = webdriver.driver.title
+    driver = webdriver.driver
+    # The title binding applies the synced state on the next animation frame.
+    driver.execute_async_script("requestAnimationFrame(() => arguments[0]())")
+    actual = driver.title
     if actual != expected and webdriver.debug:
-        document_title = webdriver.driver.execute_script("return document.title")
+        document_title = driver.execute_script("return document.title")
         print(
             f"[title-trace] python title mismatch viewerTitle={state.title!r} "
             f"expected={expected!r} seleniumTitle={actual!r} documentTitle={document_title!r}",
