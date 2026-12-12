@@ -35,10 +35,19 @@ import {
   numChunkStatistics,
   REQUEST_CHUNK_STATISTICS_RPC_ID,
 } from "#src/chunk_manager/base.js";
+import {
+  getDownloadHostKey,
+  getFetchPriorityForTier,
+  getHostDownloadLimit,
+  guessHostProtocol,
+  HostProtocol,
+  hostProtocolFromNextHopProtocol,
+} from "#src/chunk_manager/download_hosts.js";
 import type { SharedWatchableValue } from "#src/shared_watchable_value.js";
 import type { TypedNumberArray } from "#src/util/array.js";
 import type { Borrowed, Disposable } from "#src/util/disposable.js";
 import { RefCounted } from "#src/util/disposable.js";
+import { observeFetchesWithSignal } from "#src/util/http_request.js";
 import type { LinkedListOperations } from "#src/util/linked_list.js";
 import makeLinkedListOperations from "#src/util/linked_list.js";
 import { StringMemoize } from "#src/util/memoize.js";
@@ -303,6 +312,12 @@ export class ChunkSourceBase extends SharedObject {
    */
   sourceQueueLevel = 0;
 
+  /**
+   * Host this source downloads from, which limits how many of its chunks download at once.  Set
+   * by the ChunkQueueManager; see `ChunkQueueManager.getSourceDownloadHost`.
+   */
+  downloadHost: DownloadHost | undefined = undefined;
+
   constructor(public chunkManager: Borrowed<ChunkManager>) {
     super();
     chunkManager.queueManager.sources.add(this);
@@ -439,11 +454,28 @@ export class ChunkSource extends ChunkSourceBase {
 function startChunkDownload(chunk: Chunk) {
   const downloadAbortController = (chunk.downloadAbortController =
     new AbortController());
+  const { signal } = downloadAbortController;
+  const source = chunk.source!;
+  const { queueManager } = source.chunkManager;
+  let fetched = false;
+  observeFetchesWithSignal(signal, (url) => {
+    if (chunk.downloadAbortController !== downloadAbortController) {
+      return undefined;
+    }
+    if (!fetched) {
+      fetched = true;
+      queueManager.noteSourceFetch(source, url);
+    }
+    return getFetchPriorityForTier(chunk.priorityTier);
+  });
   const startTime = Date.now();
-  chunk.source!.download(chunk, downloadAbortController.signal).then(
+  source.download(chunk, signal).then(
     () => {
       if (chunk.downloadAbortController === downloadAbortController) {
         chunk.downloadAbortController = undefined;
+        if (!fetched) {
+          queueManager.noteSourceDownloadWithoutFetch(source);
+        }
         const endTime = Date.now();
         const { statistics } = chunk.source!;
         statistics[
@@ -597,6 +629,129 @@ function makeChunkPriorityQueue1(compare: ComparisonFunction<Chunk>) {
   );
 }
 
+/**
+ * Priority queue that reports when it becomes empty or non-empty.
+ */
+class TrackedChunkPriorityQueue extends ChunkPriorityQueue {
+  size = 0;
+  constructor(
+    heapOperations: PairingHeapOperations<Chunk>,
+    linkedListOperations: LinkedListOperations<Chunk>,
+    private onEmptyChanged: (empty: boolean) => void,
+  ) {
+    super(heapOperations, linkedListOperations);
+  }
+
+  add(chunk: Chunk) {
+    super.add(chunk);
+    if (this.size++ === 0) this.onEmptyChanged(false);
+  }
+
+  delete(chunk: Chunk) {
+    super.delete(chunk);
+    if (--this.size === 0) this.onEmptyChanged(true);
+  }
+}
+
+const queue1HeapOperations = makePairingHeapOperations({
+  compare: Chunk.priorityGreater,
+  child: "child1",
+  next: "next1",
+  prev: "prev1",
+});
+
+/**
+ * Compares chunks of any priority tier: true if `a` has higher priority than `b`.
+ */
+function chunkPriorityGreater(a: Chunk, b: Chunk) {
+  return (
+    a.priorityTier < b.priorityTier ||
+    (a.priorityTier === b.priorityTier && a.priority > b.priority)
+  );
+}
+
+export enum DownloadHostKind {
+  /** A network host, identified by its origin. */
+  NETWORK = 0,
+  /**
+   * Stands in for the host of a source until its first download shows where it downloads from.
+   * One download at a time, so that many new sources on the same host can't flood it before
+   * their host is known.
+   */
+  PENDING = 1,
+  /** Shared by sources whose downloads make no observed requests: no per-host limit. */
+  NONE = 2,
+}
+
+/**
+ * Downloads from one host: the chunks queued for download, for each sourceQueueLevel, and the
+ * chunks downloading.
+ */
+export class DownloadHost {
+  queued: TrackedChunkPriorityQueue[];
+  downloading = new Set<Chunk>();
+
+  constructor(
+    public kind: DownloadHostKind,
+    public key: string | undefined,
+    public protocol: HostProtocol,
+    activeHosts: Set<DownloadHost>[],
+  ) {
+    this.queued = activeHosts.map(
+      (active) =>
+        new TrackedChunkPriorityQueue(
+          queue1HeapOperations,
+          linkedList1,
+          (empty) => {
+            if (empty) {
+              active.delete(this);
+            } else {
+              active.add(this);
+            }
+          },
+        ),
+    );
+  }
+
+  /**
+   * Maximum number of chunks downloading at once from this host.
+   */
+  getLimit(overallLimit: number) {
+    switch (this.kind) {
+      case DownloadHostKind.NONE:
+        return overallLimit;
+      case DownloadHostKind.PENDING:
+        return Math.min(1, overallLimit);
+      default:
+        return getHostDownloadLimit(this.protocol, overallLimit);
+    }
+  }
+
+  /**
+   * Returns the downloading chunk to cancel to start `chunk` on this host when it is at its limit:
+   * the lowest-priority chunk at the same sourceQueueLevel, if it is in a lower priority tier than
+   * `chunk`.  Chunks in the same tier are never cancelled for each other, since their priorities
+   * change continuously as the view moves.
+   */
+  getPreemptionCandidate(chunk: Chunk, sourceQueueLevel: number) {
+    let lowest: Chunk | undefined;
+    for (const other of this.downloading) {
+      if (other.source!.sourceQueueLevel !== sourceQueueLevel) continue;
+      if (lowest === undefined || chunkPriorityGreater(lowest, other)) {
+        lowest = other;
+      }
+    }
+    if (lowest !== undefined && lowest.priorityTier > chunk.priorityTier) {
+      return lowest;
+    }
+    return undefined;
+  }
+
+  toString() {
+    return `${this.key ?? DownloadHostKind[this.kind]}: ${this.downloading.size}`;
+  }
+}
+
 function tryToFreeCapacity(
   size: number,
   capacity: AvailableCapacity,
@@ -683,12 +838,25 @@ export class ChunkQueueManager extends SharedObjectCounterpart {
   sources = new Set<Borrowed<ChunkSource>>();
 
   /**
-   * Contains all chunks in QUEUED state pending download, for each sourceQueueLevel.
+   * Hosts with chunks in QUEUED state pending download, for each sourceQueueLevel.  Each host
+   * holds its own queue of those chunks.
    */
-  private queuedDownloadPromotionQueue = [
-    makeChunkPriorityQueue1(Chunk.priorityGreater),
-    makeChunkPriorityQueue1(Chunk.priorityGreater),
-  ];
+  private activeDownloadHosts = Array.from(
+    { length: numSourceQueueLevels },
+    () => new Set<DownloadHost>(),
+  );
+
+  /**
+   * Network hosts, by origin.
+   */
+  private downloadHosts = new Map<string, DownloadHost>();
+
+  private noDownloadHost = new DownloadHost(
+    DownloadHostKind.NONE,
+    undefined,
+    HostProtocol.UNKNOWN,
+    this.activeDownloadHosts,
+  );
 
   /**
    * Contains all chunks in QUEUED state pending compute.
@@ -759,6 +927,118 @@ export class ChunkQueueManager extends SharedObjectCounterpart {
       getCapacity(options.downloadCapacity),
     ];
     this.computeCapacity = getCapacity(options.computeCapacity);
+    this.observeHostProtocols();
+  }
+
+  /**
+   * Updates the protocol of hosts whose responses expose it (same-origin responses, and responses
+   * with a `Timing-Allow-Origin` header).
+   */
+  private observeHostProtocols() {
+    if (typeof PerformanceObserver === "undefined") return;
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const protocol = hostProtocolFromNextHopProtocol(
+          (entry as PerformanceResourceTiming).nextHopProtocol ?? "",
+        );
+        if (protocol === HostProtocol.UNKNOWN) continue;
+        const key = getDownloadHostKey(entry.name);
+        if (key === undefined) continue;
+        const host = this.getDownloadHost(key);
+        if (host.protocol !== protocol) {
+          host.protocol = protocol;
+          this.scheduleUpdate();
+        }
+      }
+    });
+    try {
+      observer.observe({ type: "resource" });
+    } catch {
+      return;
+    }
+    this.registerDisposer(() => observer.disconnect());
+  }
+
+  private getDownloadHost(key: string) {
+    let host = this.downloadHosts.get(key);
+    if (host === undefined) {
+      host = new DownloadHost(
+        DownloadHostKind.NETWORK,
+        key,
+        guessHostProtocol(key),
+        this.activeDownloadHosts,
+      );
+      this.downloadHosts.set(key, host);
+    }
+    return host;
+  }
+
+  /**
+   * Returns the host of `source`.  A source starts on a host of its own, of kind PENDING, until its
+   * first download makes a request (`noteSourceFetch`) or completes without one
+   * (`noteSourceDownloadWithoutFetch`).
+   */
+  getSourceDownloadHost(source: ChunkSourceBase) {
+    let host = source.downloadHost;
+    if (host === undefined) {
+      host = source.downloadHost = new DownloadHost(
+        DownloadHostKind.PENDING,
+        undefined,
+        HostProtocol.UNKNOWN,
+        this.activeDownloadHosts,
+      );
+    }
+    return host;
+  }
+
+  /**
+   * Called for the first request of each chunk download.  Moves the source to the host of the
+   * request if its host isn't known yet.  A source keeps the host of its first request, even if
+   * it also downloads from other hosts.
+   */
+  noteSourceFetch(source: ChunkSourceBase, url: string) {
+    if (this.getSourceDownloadHost(source).kind === DownloadHostKind.NETWORK) {
+      return;
+    }
+    const key = getDownloadHostKey(url);
+    if (key === undefined) return;
+    this.setSourceDownloadHost(source, this.getDownloadHost(key));
+  }
+
+  /**
+   * Called when a chunk download completes without making an observed request, e.g. a computed
+   * chunk or one served from a cache.  A source whose host isn't known yet gets no per-host limit.
+   */
+  noteSourceDownloadWithoutFetch(source: ChunkSourceBase) {
+    if (this.getSourceDownloadHost(source).kind === DownloadHostKind.PENDING) {
+      this.setSourceDownloadHost(source, this.noDownloadHost);
+    }
+  }
+
+  private setSourceDownloadHost(source: ChunkSourceBase, host: DownloadHost) {
+    const oldHost = this.getSourceDownloadHost(source);
+    if (oldHost === host) return;
+    const level = source.sourceQueueLevel;
+    const moved: Chunk[] = [];
+    for (const chunk of source.chunks.values()) {
+      if (chunk.isComputational) continue;
+      if (chunk.state === ChunkState.QUEUED) {
+        oldHost.queued[level].delete(chunk);
+        moved.push(chunk);
+      } else if (chunk.state === ChunkState.DOWNLOADING) {
+        oldHost.downloading.delete(chunk);
+        moved.push(chunk);
+      }
+    }
+    source.downloadHost = host;
+    for (const chunk of moved) {
+      if (chunk.state === ChunkState.QUEUED) {
+        host.queued[level].add(chunk);
+      } else {
+        host.downloading.add(chunk);
+      }
+    }
+    this.scheduleUpdate();
   }
 
   scheduleUpdate() {
@@ -773,7 +1053,7 @@ export class ChunkQueueManager extends SharedObjectCounterpart {
         if (chunk.isComputational) {
           yield this.queuedComputePromotionQueue;
         } else {
-          yield this.queuedDownloadPromotionQueue[
+          yield this.getSourceDownloadHost(chunk.source!).queued[
             chunk.source!.sourceQueueLevel
           ];
         }
@@ -815,6 +1095,14 @@ export class ChunkQueueManager extends SharedObjectCounterpart {
         break;
 
       case ChunkState.DOWNLOADING:
+        if (!chunk.isComputational) {
+          const { downloading } = this.getSourceDownloadHost(chunk.source!);
+          if (add) {
+            downloading.add(chunk);
+          } else {
+            downloading.delete(chunk);
+          }
+        }
         (chunk.isComputational
           ? this.computeCapacity
           : this.downloadCapacity[chunk.source!.sourceQueueLevel]
@@ -1038,6 +1326,69 @@ export class ChunkQueueManager extends SharedObjectCounterpart {
       this.updateChunkState(chunk, ChunkState.QUEUED);
     };
 
+    const promoteDownloads = (sourceQueueLevel: number) => {
+      const capacity = this.downloadCapacity[sourceQueueLevel];
+      const evictionCandidates =
+        this.downloadEvictionQueue[sourceQueueLevel].candidates();
+      const systemMemoryEvictionCandidates =
+        this.systemMemoryEvictionQueue.candidates();
+      const activeHosts = this.activeDownloadHosts[sourceQueueLevel];
+      while (true) {
+        // Highest-priority queued chunk whose host can start another download, possibly by
+        // cancelling a lower-tier download from the same host.
+        let best: Chunk | undefined;
+        let preempt: Chunk | undefined;
+        const overallLimit = capacity.itemLimit.value;
+        for (const host of activeHosts) {
+          const candidate: Chunk | undefined = host.queued[sourceQueueLevel]
+            .candidates()
+            .next().value;
+          if (candidate === undefined) continue;
+          if (best !== undefined && !chunkPriorityGreater(candidate, best)) {
+            continue;
+          }
+          let hostPreempt: Chunk | undefined;
+          if (host.downloading.size >= host.getLimit(overallLimit)) {
+            hostPreempt = host.getPreemptionCandidate(
+              candidate,
+              sourceQueueLevel,
+            );
+            if (hostPreempt === undefined) continue;
+          }
+          best = candidate;
+          preempt = hostPreempt;
+        }
+        if (best === undefined) return;
+        const { priorityTier, priority } = best;
+        if (preempt !== undefined) {
+          evict(preempt);
+        }
+        const size = 0; /* unknown size, since it hasn't been downloaded yet. */
+        if (
+          !tryToFreeCapacity(
+            size,
+            capacity,
+            priorityTier,
+            priority,
+            evictionCandidates,
+            evict,
+          ) ||
+          !tryToFreeCapacity(
+            size,
+            this.systemMemoryCapacity,
+            priorityTier,
+            priority,
+            systemMemoryEvictionCandidates,
+            evict,
+          )
+        ) {
+          return;
+        }
+        this.updateChunkState(best, ChunkState.DOWNLOADING);
+        startChunkDownload(best);
+      }
+    };
+
     const promotionLambda = (
       promotionCandidates: Iterator<Chunk>,
       evictionCandidates: Iterator<Chunk>,
@@ -1090,11 +1441,7 @@ export class ChunkQueueManager extends SharedObjectCounterpart {
       sourceQueueLevel < numSourceQueueLevels;
       ++sourceQueueLevel
     ) {
-      promotionLambda(
-        this.queuedDownloadPromotionQueue[sourceQueueLevel].candidates(),
-        this.downloadEvictionQueue[sourceQueueLevel].candidates(),
-        this.downloadCapacity[sourceQueueLevel],
-      );
+      promoteDownloads(sourceQueueLevel);
     }
     promotionLambda(
       this.queuedComputePromotionQueue.candidates(),

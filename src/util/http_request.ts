@@ -58,12 +58,7 @@ export class HttpError extends Error {
 
   static fromRequestError(input: RequestInfo, error: unknown) {
     if (error instanceof TypeError) {
-      let url: string;
-      if (typeof input === "string") {
-        url = input;
-      } else {
-        url = input.url;
-      }
+      const url = getRequestUrl(input);
       return new HttpError(url, 0, "Network or CORS error", undefined, {
         cause: error,
       });
@@ -91,6 +86,32 @@ export function pickDelay(attemptNumber: number): number {
 }
 
 /**
+ * Called by `fetchOk` for each request made with an abort signal registered by
+ * `observeFetchesWithSignal`.  May return a fetch priority hint for the request.
+ */
+export type FetchObserver = (url: string) => RequestPriority | undefined;
+
+const fetchObservers = new WeakMap<AbortSignal, FetchObserver>();
+
+/**
+ * Registers `observer` to be called for each request that `fetchOk` makes with `signal`.
+ *
+ * The chunk queue manager uses this to learn which host a chunk source downloads from, and to
+ * give chunk downloads a fetch priority, without changing every data source.  Requests made with
+ * a different signal derived from `signal` (e.g. by `AbortSignal.any`) are not observed.
+ */
+export function observeFetchesWithSignal(
+  signal: AbortSignal,
+  observer: FetchObserver,
+) {
+  fetchObservers.set(signal, observer);
+}
+
+function getRequestUrl(input: RequestInfo): string {
+  return typeof input === "string" ? input : input.url;
+}
+
+/**
  * Issues a `fetch` request.
  *
  * If the request fails due to an HTTP status outside `[200, 300)`, throws an `HttpError`.  If the
@@ -102,6 +123,16 @@ export async function fetchOk(
   input: RequestInfo,
   init?: RequestInitWithProgress,
 ): Promise<Response> {
+  const signal = init?.signal;
+  if (signal) {
+    const observer = fetchObservers.get(signal);
+    if (observer !== undefined) {
+      const priority = observer(getRequestUrl(input));
+      if (priority !== undefined && init!.priority === undefined) {
+        init = { ...init, priority };
+      }
+    }
+  }
   for (let requestAttempt = 0; ; ) {
     init?.signal?.throwIfAborted();
     let response: Response;

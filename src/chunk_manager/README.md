@@ -33,6 +33,16 @@ Chunk management is organized around the following set of (mutually exclusive) c
   available download capacity is filled, chunks in the `QUEUED` state with higher priority replace
   chunks in the `DOWNLOADING` state with lower priority (by aborting the download and evicting them
   back to the `QUEUED` state).
+
+  Downloads are also limited per host (see [download_hosts.ts](download_hosts.ts)), because
+  browsers queue requests beyond about 6 per HTTP/1.1 host internally, where they can no longer
+  be reordered or dropped as priorities change. Each host keeps its own queue of `QUEUED` chunks,
+  and starts at most `min(host limit, overall limit)` downloads: 6 for HTTP/1.1 hosts and hosts of
+  unknown protocol, 32 for HTTP/2 and HTTP/3 hosts. A chunk source's host is the origin of the
+  first request its downloads make. On a host at its limit, a queued chunk replaces a downloading
+  chunk only from a lower priority tier. Chunk downloads are also given a fetch priority hint:
+  `high` for `VISIBLE` chunks, `low` otherwise.
+
 - `SYSTEM_MEMORY_WORKER`, corresponding to chunks that have been downloaded and are stored in system
   memory within the data management WebWorker. Due to the lack of support in JavaScript for sharing
   memory between multiple JavaScript threads, the data must be explicitly moved between the
