@@ -16,8 +16,9 @@
 
 import path from "node:path";
 import mswPlugin from "@iodigital/vite-plugin-msw";
+import { playwright } from "@vitest/browser-playwright";
 import type { ViteUserConfig } from "vitest/config";
-import { defineWorkspace, mergeConfig } from "vitest/config";
+import { defineConfig, mergeConfig } from "vitest/config";
 import { getFakeGcsServerBin } from "./build_tools/vitest/build_fake_gcs_server.js";
 import { startFakeNgauthServer } from "./build_tools/vitest/fake_ngauth_server.js";
 import { syncPythonTools } from "./build_tools/vitest/python_tools.js";
@@ -45,7 +46,7 @@ function defaultNodeProject(): ViteUserConfig {
   return {
     define: { ...nodeDefines },
     test: {
-      environment: "jsdom-patched",
+      environment: "jsdom",
       setupFiles: [
         "./build_tools/vitest/polyfill-browser-globals-in-node.ts",
         "@vitest/web-worker",
@@ -69,70 +70,74 @@ const KVSTORE_TESTS_WITH_CUSTOM_CONDITIONS = [
   },
 ];
 
-export default defineWorkspace([
-  mergeConfig(defaultNodeProject(), {
-    test: {
-      name: "node",
-      include: ["src/**/*.spec.ts", "tests/**/*.spec.ts"],
-      exclude: KVSTORE_TESTS_WITH_CUSTOM_CONDITIONS.map(
-        ({ name }) => `tests/kvstore/${name}.spec.ts`,
-      ),
-      benchmark: {
-        include: ["src/**/*.benchmark.ts"],
-      },
-      hookTimeout: S3_FIXTURE_HOOK_TIMEOUT,
-    },
-  }),
-  ...KVSTORE_TESTS_WITH_CUSTOM_CONDITIONS.map(
-    ({ name, conditions = [], hookTimeout }) =>
+export default defineConfig({
+  test: {
+    projects: [
       mergeConfig(defaultNodeProject(), {
-        resolve: {
-          conditions: [
-            "neuroglancer/datasource:none_by_default",
-            "neuroglancer/kvstore:none_by_default",
-            "neuroglancer/layer:none_by_default",
-            `neuroglancer/kvstore/${name}:enabled`,
-            "neuroglancer/kvstore/http:enabled",
-            ...conditions,
+        test: {
+          name: "node",
+          include: ["src/**/*.spec.ts", "tests/**/*.spec.ts"],
+          exclude: KVSTORE_TESTS_WITH_CUSTOM_CONDITIONS.map(
+            ({ name }) => `tests/kvstore/${name}.spec.ts`,
+          ),
+          benchmark: {
+            include: ["src/**/*.benchmark.ts"],
+          },
+          hookTimeout: S3_FIXTURE_HOOK_TIMEOUT,
+        },
+      }),
+      ...KVSTORE_TESTS_WITH_CUSTOM_CONDITIONS.map(
+        ({ name, conditions = [], hookTimeout }) =>
+          mergeConfig(defaultNodeProject(), {
+            resolve: {
+              conditions: [
+                "neuroglancer/datasource:none_by_default",
+                "neuroglancer/kvstore:none_by_default",
+                "neuroglancer/layer:none_by_default",
+                `neuroglancer/kvstore/${name}:enabled`,
+                "neuroglancer/kvstore/http:enabled",
+                ...conditions,
+              ],
+            },
+            test: {
+              name: `kvstore/${name}`,
+              include: [`tests/kvstore/${name}.spec.ts`],
+              setupFiles: ["#src/kvstore/enabled_frontend_modules.js"],
+              hookTimeout,
+              benchmark: {
+                include: [],
+              },
+            },
+          }),
+      ),
+      {
+        define: browserDefines,
+        esbuild: {
+          target: "es2022",
+        },
+        plugins: [mswPlugin({ mode: "browser", handlers: [] })],
+        optimizeDeps: {
+          entries: [
+            "src/**/*.browser_test.ts",
+            "tests/**/*.browser_test.ts",
+            "src/*.bundle.js",
           ],
         },
         test: {
-          name: `kvstore/${name}`,
-          include: [`tests/kvstore/${name}.spec.ts`],
-          setupFiles: ["#src/kvstore/enabled_frontend_modules.js"],
-          hookTimeout,
+          name: "browser",
+          include: ["src/**/*.browser_test.ts", "tests/**/*.browser_test.ts"],
           benchmark: {
-            include: [],
+            include: ["src/**/*.browser_benchmark.ts"],
+          },
+          browser: {
+            provider: playwright(),
+            enabled: true,
+            headless: true,
+            instances: [{ browser: "chromium" }],
+            screenshotFailures: false,
           },
         },
-      }),
-  ),
-  {
-    define: browserDefines,
-    esbuild: {
-      target: "es2022",
-    },
-    plugins: [mswPlugin({ mode: "browser", handlers: [] })],
-    optimizeDeps: {
-      entries: [
-        "src/**/*.browser_test.ts",
-        "tests/**/*.browser_test.ts",
-        "src/*.bundle.js",
-      ],
-    },
-    test: {
-      name: "browser",
-      include: ["src/**/*.browser_test.ts", "tests/**/*.browser_test.ts"],
-      benchmark: {
-        include: ["src/**/*.browser_benchmark.ts"],
       },
-      browser: {
-        provider: "playwright",
-        enabled: true,
-        headless: true,
-        instances: [{ browser: "chromium" }],
-        screenshotFailures: false,
-      },
-    },
+    ],
   },
-]);
+});

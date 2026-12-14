@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { describe, bench } from "vitest";
+import { describe, test } from "vitest";
 import { HashSetUint64 } from "#src/gpu_hash/hash_table.js";
 import { getRandomValues } from "#src/util/random.js";
 
@@ -23,10 +23,12 @@ describe("gpu_hash/hash_table", () => {
   const numValues = 100;
   const values = new BigUint64Array(numValues);
   getRandomValues(values);
-  bench("insert", () => {
-    ht.clear();
-    for (const value of values) {
-      ht.add(value);
-    }
+  test("insert", async ({ bench }) => {
+    await bench("insert", () => {
+      ht.clear();
+      for (const value of values) {
+        ht.add(value);
+      }
+    }).run();
   });
 });

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { describe, bench } from "vitest";
+import { describe, test } from "vitest";
 import { encodeChannels as encodeChannelsUint32 } from "#src/sliceview/compressed_segmentation/encode_uint32.js";
 import { encodeChannels as encodeChannelsUint64 } from "#src/sliceview/compressed_segmentation/encode_uint64.js";
 import { makeRandomArrayByChoosingWithReplacement } from "#src/sliceview/compressed_segmentation/test_util.js";
@@ -36,13 +36,17 @@ describe("64x64x64 example", async () => {
   const blockSize = [8, 8, 8];
   const output = new TypedArrayBuilder(Uint32Array, 1000000);
   const volumeSize = [64, 64, 64, 1];
-  bench("encode_uint64", () => {
-    output.clear();
-    encodeChannelsUint64(output, blockSize, exampleChunkData64, volumeSize);
+  test("encode_uint64", async ({ bench }) => {
+    await bench("encode_uint64", () => {
+      output.clear();
+      encodeChannelsUint64(output, blockSize, exampleChunkData64, volumeSize);
+    }).run();
   });
-  bench("encode_uint32", () => {
-    output.clear();
-    encodeChannelsUint32(output, blockSize, exampleChunkData32, volumeSize);
+  test("encode_uint32", async ({ bench }) => {
+    await bench("encode_uint32", () => {
+      output.clear();
+      encodeChannelsUint32(output, blockSize, exampleChunkData32, volumeSize);
+    }).run();
   });
 });
 
@@ -60,9 +64,11 @@ describe("compressed_segmentation", () => {
       prod4(volumeSize),
       numPossibleValues,
     );
-    bench(`encode_uint64 ${vec3Key(volumeSize)}`, () => {
-      output.clear();
-      encodeChannelsUint64(output, blockSize, input, volumeSize);
+    test(`encode_uint64 ${vec3Key(volumeSize)}`, async ({ bench }) => {
+      await bench(`encode_uint64 ${vec3Key(volumeSize)}`, () => {
+        output.clear();
+        encodeChannelsUint64(output, blockSize, input, volumeSize);
+      }).run();
     });
   }
 });
