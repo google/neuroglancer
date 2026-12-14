@@ -666,13 +666,6 @@ outputValue = vec4(1.0, 1.0, 1.0, 1.0);
     );
     this.registerDisposer(this.mode.changed.add(this.redrawNeeded.dispatch));
     this.registerDisposer(
-      this.mode.changed.add(() => {
-        if (this.mode.value === VolumeRenderingModes.OFF) {
-          this.currentTransformedSources = null;
-        }
-      }),
-    );
-    this.registerDisposer(
       this.shaderControlState.fragmentMain.changed.add(
         this.redrawNeeded.dispatch,
       ),
@@ -1279,8 +1272,7 @@ outputValue = vec4(1.0, 1.0, 1.0, 1.0);
       restoreDrawingBuffersAndState();
     }
   }
-  // The pick ID encodes no spatial data; return null so UserLayer.getValueAt
-  // falls through to getValueAt() which looks up the voxel value from the depth-derived position if in max or min mode.
+  // The pick ID carries no voxel value.
   transformPickedValue(_pickState: PickState) {
     return null;
   }
