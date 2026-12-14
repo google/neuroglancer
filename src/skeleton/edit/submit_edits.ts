@@ -470,7 +470,6 @@ function withPendingMessage<T>(
 }
 
 const spatialSkeletonErrorLabels: Record<SpatialSkeletonErrorAction, string> = {
-  [SpatialSkeletonActions.inspect]: "inspect skeleton",
   [SpatialSkeletonActions.addNodes]: "create node",
   [SpatialSkeletonActions.insertNodes]: "insert node",
   [SpatialSkeletonActions.moveNodes]: "move node",

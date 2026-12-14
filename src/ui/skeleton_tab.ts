@@ -351,6 +351,16 @@ export class SkeletonTab extends Tab {
       return true;
     };
 
+    const ensureInspectionAllowed = () => {
+      const reason =
+        layer.skeletonSourceConnection.getInspectionDisabledReason();
+      if (reason !== undefined) {
+        StatusMessage.showTemporaryMessage(reason);
+        return false;
+      }
+      return true;
+    };
+
     const selectNode = (
       node: SkeletonNode | undefined,
       options: {
@@ -974,7 +984,7 @@ export class SkeletonTab extends Tab {
         button.title = `Go to node ${neighbor.nodeId} across a loop edge, which parent and child navigation does not follow.`;
         button.disabled = !inspectionAllowed;
         button.addEventListener("click", () => {
-          if (!ensureActionsAllowed(SpatialSkeletonActions.inspect)) return;
+          if (!ensureInspectionAllowed()) return;
           selectNode(neighbor, { moveView: true, pin: true });
         });
         line.appendChild(button);
@@ -1014,7 +1024,7 @@ export class SkeletonTab extends Tab {
           ) {
             return;
           }
-          if (!ensureActionsAllowed(SpatialSkeletonActions.inspect)) {
+          if (!ensureInspectionAllowed()) {
             return;
           }
           selectNode(node, { moveView: true, pin: true });
@@ -1030,7 +1040,7 @@ export class SkeletonTab extends Tab {
             return;
           }
           event.preventDefault();
-          if (!ensureActionsAllowed(SpatialSkeletonActions.inspect)) {
+          if (!ensureInspectionAllowed()) {
             return;
           }
           if (event.ctrlKey) {
@@ -1051,7 +1061,7 @@ export class SkeletonTab extends Tab {
             return;
           }
           event.preventDefault();
-          if (!ensureActionsAllowed(SpatialSkeletonActions.inspect)) {
+          if (!ensureInspectionAllowed()) {
             return;
           }
           selectNode(node, { moveView: true, pin: true });
@@ -1345,9 +1355,8 @@ export class SkeletonTab extends Tab {
       const topologyControlsDisabledReason =
         detailsPreparationState?.controlsDisabledReason;
       const nextInspectionAllowed =
-        layer.skeletonSourceConnection.getActionsDisabledReason(
-          SpatialSkeletonActions.inspect,
-        ) === undefined;
+        layer.skeletonSourceConnection.getInspectionDisabledReason() ===
+        undefined;
       const nextNavigationAllowed =
         nextInspectionAllowed && topologyControlsDisabledReason === undefined;
       const nextTrueEndEditingAllowed =

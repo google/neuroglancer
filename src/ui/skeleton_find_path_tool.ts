@@ -21,7 +21,6 @@
 
 import type { Annotation } from "#src/annotation/index.js";
 import type { SegmentationUserLayer } from "#src/layer/segmentation/index.js";
-import { SpatialSkeletonActions } from "#src/skeleton/edit/edit_commands.js";
 import type { SkeletonFindPathEndpoint } from "#src/skeleton/find_path/find_path.js";
 import {
   SPATIAL_SKELETON_FIND_PATH_SOURCE_DESCRIPTION,
@@ -109,12 +108,7 @@ export class SpatialSkeletonFindPathTool extends SpatialSkeletonToolBase {
   }
 
   activate(activation: ToolActivation<this>) {
-    if (
-      !this.cancelActivationIfPreconditionsFail(
-        activation,
-        SpatialSkeletonActions.inspect,
-      )
-    ) {
+    if (!this.cancelActivationIfPreconditionsFail(activation, [])) {
       return;
     }
 
@@ -367,11 +361,7 @@ export class SpatialSkeletonFindPathTool extends SpatialSkeletonToolBase {
         }
       }),
     );
-    this.registerAutoCancelOnDisabled(
-      activation,
-      SpatialSkeletonActions.inspect,
-      updateStatus,
-    );
+    this.registerAutoCancelOnDisabled(activation, [], updateStatus);
 
     bindSpatialSkeletonViewDrag(activation);
     activation.bindInputEventMap(SKELETON_FIND_PATH_TOOL_INPUT_EVENT_MAP);

@@ -28,7 +28,6 @@ import type {
 import type { SpatialSkeletonQueueInputRequirements } from "#src/skeleton/edit_queue/queue_input.js";
 
 export const SpatialSkeletonActions = {
-  inspect: "inspectSkeletons",
   addNodes: "addNodes",
   insertNodes: "insertNodes",
   moveNodes: "moveNodes",
@@ -59,16 +58,10 @@ export const DEFAULT_SPATIAL_SKELETON_EDIT_ACTIONS = [
   SpatialSkeletonActions.deleteNodes,
 ] as const satisfies readonly SpatialSkeletonAction[];
 
-export function isSpatialSkeletonEditAction(action: SpatialSkeletonAction) {
-  return action !== SpatialSkeletonActions.inspect;
-}
-
 export function getSpatialSkeletonActionSupportLabel(
   action: SpatialSkeletonAction,
 ) {
   switch (action) {
-    case SpatialSkeletonActions.inspect:
-      return "full skeleton inspection";
     case SpatialSkeletonActions.addNodes:
       return "node creation";
     case SpatialSkeletonActions.insertNodes:

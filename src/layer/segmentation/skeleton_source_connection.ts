@@ -15,8 +15,8 @@
  */
 
 /**
- * @file Reports which spatial skeleton edit actions the active source of a
- * segmentation layer allows. Applies the hints of an adopted preview to the
+ * @file Reports whether the active skeleton source of a segmentation layer can
+ * be inspected, and which spatial skeleton edit actions it allows. Applies the hints of an adopted preview to the
  * segments and the selection of the layer.
  */
 
@@ -26,8 +26,6 @@ import type { SpatialSkeletonAction } from "#src/skeleton/edit/edit_commands.js"
 import {
   DEFAULT_SPATIAL_SKELETON_EDIT_ACTIONS,
   getSpatialSkeletonActionSupportLabel,
-  isSpatialSkeletonEditAction,
-  SpatialSkeletonActions,
 } from "#src/skeleton/edit/edit_commands.js";
 import type {
   SpatialSkeletonLayerContext,
@@ -101,6 +99,12 @@ export class SkeletonSourceConnection
     return this.options.spatiallyIndexedSkeletonLayer.value;
   }
 
+  getInspectionDisabledReason(): string | undefined {
+    if (this.options.skeletonNodeAccess.value !== undefined) return undefined;
+    return "The active skeleton source does not support full skeleton inspection.";
+  }
+
+  // Every action needs inspection, so an empty list asks for inspection alone.
   getActionsDisabledReason(
     requiredActions:
       | SpatialSkeletonAction
@@ -111,17 +115,16 @@ export class SkeletonSourceConnection
     )
       ? requiredActions
       : [requiredActions as SpatialSkeletonAction];
-    if (
-      requirements.some((action) => isSpatialSkeletonEditAction(action)) &&
-      this.spatialSkeletonEditSession.getReloadRequired() !== undefined
-    ) {
+    const inspectionDisabledReason = this.getInspectionDisabledReason();
+    if (inspectionDisabledReason !== undefined) return inspectionDisabledReason;
+    if (requirements.length === 0) return undefined;
+    if (this.spatialSkeletonEditSession.getReloadRequired() !== undefined) {
       return SPATIAL_SKELETON_RELOAD_REQUIRED_EDIT_REASON;
     }
     const skeletonLayer = this.getSpatiallyIndexedSkeletonLayer();
     if (
       skeletonLayer !== undefined &&
-      skeletonLayer.editableSource === undefined &&
-      requirements.some((action) => action !== SpatialSkeletonActions.inspect)
+      skeletonLayer.editableSource === undefined
     ) {
       return "The active spatial skeleton source is read-only.";
     }
@@ -223,9 +226,6 @@ export class SkeletonSourceConnection
   }
 
   private supportsAction(action: SpatialSkeletonAction) {
-    if (action === SpatialSkeletonActions.inspect) {
-      return this.options.skeletonNodeAccess.value !== undefined;
-    }
     const source = this.getSpatiallyIndexedSkeletonLayer()?.editableSource;
     if (source === undefined) return false;
     try {

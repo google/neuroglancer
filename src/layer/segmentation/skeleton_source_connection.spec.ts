@@ -205,9 +205,7 @@ describe("SkeletonSourceConnection", () => {
       cause: new Error("lost response"),
     });
     expect(connection.getActionsDisabledReason(deleteNodes)).toMatch(/reload/i);
-    expect(
-      connection.getActionsDisabledReason(SpatialSkeletonActions.inspect),
-    ).toBeUndefined();
+    expect(connection.getInspectionDisabledReason()).toBeUndefined();
   });
 
   it("a read-only skeleton source explains that editing is not possible", () => {
@@ -217,9 +215,7 @@ describe("SkeletonSourceConnection", () => {
     expect(
       connection.getActionsDisabledReason(SpatialSkeletonActions.addNodes),
     ).toBe("The active spatial skeleton source is read-only.");
-    expect(
-      connection.getActionsDisabledReason(SpatialSkeletonActions.inspect),
-    ).toBeUndefined();
+    expect(connection.getInspectionDisabledReason()).toBeUndefined();
   });
 
   it("a source without an action names the missing action in the disabled reason", () => {

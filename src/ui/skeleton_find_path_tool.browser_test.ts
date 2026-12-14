@@ -17,7 +17,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SegmentationUserLayer } from "#src/layer/segmentation/index.js";
 import type { SkeletonNode } from "#src/skeleton/api.js";
-import { SpatialSkeletonActions } from "#src/skeleton/edit/edit_commands.js";
 import { SkeletonFindPathState } from "#src/skeleton/find_path/find_path.js";
 import {
   buildSkeletonNavigationGraph,
@@ -198,7 +197,7 @@ function makeFindPathToolHarness(
   const getSpatialSkeletonActionsDisabledReason = vi.fn(
     (requiredActions: unknown) =>
       options.readonly === true &&
-      requiredActions !== SpatialSkeletonActions.inspect
+      !(Array.isArray(requiredActions) && requiredActions.length === 0)
         ? "The active spatial skeleton source is read-only."
         : options.disabledReason,
   );

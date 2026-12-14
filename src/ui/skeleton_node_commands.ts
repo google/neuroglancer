@@ -159,7 +159,7 @@ function defineNavigation(
   return {
     id,
     label,
-    requiredActions: [SpatialSkeletonActions.inspect],
+    requiredActions: [],
     run: (layer) => layer.skeletonNodeSelection.navigate(navigation),
   };
 }
