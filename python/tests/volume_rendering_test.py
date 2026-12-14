@@ -224,7 +224,61 @@ def test_volume_rendering_picking_does_not_occlude_mesh(webdriver, orthographic)
     assert action_state is not None
 
     image_pick = action_state.selected_values.get("image")
-    assert (
-        image_pick is not None
-    ), "Image volume was not picked when it is in front of the mesh"
+    assert image_pick is not None, (
+        "Image volume was not picked when it is in front of the mesh"
+    )
     # We don't assert the value because currently volume rendering reports 0
+
+
+@pytest.mark.parametrize("orthographic", [False, True])
+def test_min_projection_ignores_zarr_edge_chunk_padding(
+    tempdir_server, webdriver, orthographic
+):
+    import tensorstore as ts
+
+    tmp_path, server_url = tempdir_server
+    # z has 12 voxels in chunks of 8, so the second chunk stores z 12-15 as
+    # fill value 0 past the array bound.
+    store = ts.open(
+        {
+            "driver": "zarr3",
+            "kvstore": {"driver": "file", "path": str(tmp_path)},
+            "metadata": {
+                "chunk_grid": {
+                    "name": "regular",
+                    "configuration": {"chunk_shape": [16, 16, 8]},
+                }
+            },
+        },
+        create=True,
+        dtype=ts.uint8,
+        shape=[16, 16, 12],
+    ).result()
+    store[...] = np.full([16, 16, 12], 128, dtype=np.uint8)
+
+    with webdriver.viewer.txn() as s:
+        s.layers.append(
+            name="image",
+            layer=neuroglancer.ImageLayer(
+                source=server_url,
+                volume_rendering_mode="min",
+                shader="""
+#uicontrol invlerp normalized(range=[0, 255])
+void main() {
+    emitRGBA(vec4(vec3(normalized()), 1.0));
+}
+                """,
+            ),
+        )
+        s.layout = "3d"
+        s.layout.orthographic_projection = orthographic
+        s.show_axis_lines = False
+        # Ray samples at this position and zoom do not land on the z = 12 face.
+        s.position = [8, 8, 6.3]
+        s.projection_scale = 13
+        # Puts high z, and so the padding, nearest the camera.
+        s.projection_orientation = [0, 1, 0, 0]
+
+    webdriver.sync()
+    pixels = webdriver.viewer.screenshot(size=[10, 10]).screenshot.image_pixels
+    np.testing.assert_array_equal(pixels[..., :3], 128)

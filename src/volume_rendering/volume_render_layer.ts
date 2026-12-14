@@ -502,8 +502,8 @@ void main() {
     discard;
   }
   float stepSize = (uFarLimitFraction - uNearLimitFraction) / float(uMaxSteps - 1);
-  int startStep = max(0, int(floor((intersectStart - uNearLimitFraction) / stepSize)));
-  int endStep = min(uMaxSteps, int(floor((intersectEnd - uNearLimitFraction) / stepSize)) + 1);
+  int startStep = max(0, int(ceil((intersectStart - uNearLimitFraction) / stepSize)));
+  int endStep = min(uMaxSteps, max(1, int(ceil((intersectEnd - uNearLimitFraction) / stepSize))));
   outputColor = vec4(0, 0, 0, 0);
   revealage = 1.0;
   vec4 clipNearPoint = uModelViewProjectionMatrix * vec4(nearPoint, 1.0);
