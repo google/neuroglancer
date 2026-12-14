@@ -34,7 +34,10 @@ import {
   renderScaleHistogramBinSize,
 } from "#src/render_scale_statistics.js";
 import { SharedWatchableValue } from "#src/shared_watchable_value.js";
-import { getNormalizedChunkLayout } from "#src/sliceview/base.js";
+import {
+  getNormalizedChunkLayout,
+  isWithinClipBounds,
+} from "#src/sliceview/base.js";
 import type { FrontendTransformedSource } from "#src/sliceview/frontend.js";
 import {
   getVolumetricTransformedSources,
@@ -1340,7 +1343,6 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
   getValueAt(globalPosition: Float32Array) {
     const { currentTransformedSources, tempChunkPosition } = this;
     if (currentTransformedSources === null) return null;
-    const rank = tempChunkPosition.length;
     for (const {
       source,
       chunkTransform,
@@ -1354,21 +1356,11 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
           this.localPosition.value,
           chunkTransform.layerRank,
           chunkTransform.combinedGlobalLocalToChunkTransform,
-        )
+        ) ||
+        !isWithinClipBounds(tempChunkPosition, lowerClipBound, upperClipBound)
       ) {
         continue;
       }
-      let outOfBounds = false;
-      for (let i = 0; i < rank; ++i) {
-        if (
-          tempChunkPosition[i] < lowerClipBound[i] ||
-          tempChunkPosition[i] >= upperClipBound[i]
-        ) {
-          outOfBounds = true;
-          break;
-        }
-      }
-      if (outOfBounds) continue;
       const result = source.getValueAt(tempChunkPosition, chunkTransform);
       if (result != null) {
         return result;

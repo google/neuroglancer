@@ -80,6 +80,18 @@ export interface MultiscaleVolumetricDataRenderLayer {
   renderScaleTarget: WatchableValueInterface<number>;
 }
 
+export function isWithinClipBounds(
+  chunkPosition: Float32Array,
+  lowerClipBound: Float32Array,
+  upperClipBound: Float32Array,
+) {
+  for (let i = 0, rank = chunkPosition.length; i < rank; ++i) {
+    const value = chunkPosition[i];
+    if (value < lowerClipBound[i] || value >= upperClipBound[i]) return false;
+  }
+  return true;
+}
+
 export interface TransformedSource<
   RLayer extends MultiscaleVolumetricDataRenderLayer = SliceViewRenderLayer,
   Source extends SliceViewChunkSource = SliceViewChunkSource,

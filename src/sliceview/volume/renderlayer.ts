@@ -19,7 +19,10 @@ import type { CoordinateSpace } from "#src/coordinate_transform.js";
 import { emptyInvalidCoordinateSpace } from "#src/coordinate_transform.js";
 import type { ProjectionParameters } from "#src/projection_parameters.js";
 import { getChunkPositionFromCombinedGlobalLocalPositions } from "#src/render_coordinate_transform.js";
-import { getNormalizedChunkLayout } from "#src/sliceview/base.js";
+import {
+  getNormalizedChunkLayout,
+  isWithinClipBounds,
+} from "#src/sliceview/base.js";
 import {
   computeVertexPositionDebug,
   defineBoundingBoxCrossSectionShader,
@@ -468,7 +471,12 @@ void main() {
 
   getValueAt(globalPosition: Float32Array) {
     const { tempChunkPosition } = this;
-    for (const { source, chunkTransform } of this.visibleSourcesList) {
+    for (const {
+      source,
+      chunkTransform,
+      lowerClipBound,
+      upperClipBound,
+    } of this.visibleSourcesList) {
       if (
         !getChunkPositionFromCombinedGlobalLocalPositions(
           tempChunkPosition,
@@ -476,7 +484,8 @@ void main() {
           this.localPosition.value,
           chunkTransform.layerRank,
           chunkTransform.combinedGlobalLocalToChunkTransform,
-        )
+        ) ||
+        !isWithinClipBounds(tempChunkPosition, lowerClipBound, upperClipBound)
       ) {
         continue;
       }
