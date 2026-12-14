@@ -93,7 +93,7 @@ import type {
 import { SegmentationGraphSourceTab } from "#src/segmentation_graph/source.js";
 import { SharedDisjointUint64Sets } from "#src/shared_disjoint_sets.js";
 import { SharedWatchableValue } from "#src/shared_watchable_value.js";
-import type { EditableSkeletonSource } from "#src/skeleton/api.js";
+import type { EditableSkeletonSource } from "#src/skeleton/edit/edit_commands.js";
 import { SpatialSkeletonEditSession } from "#src/skeleton/edit/spatial_skeleton_edit_session.js";
 import { SkeletonDataSourceState } from "#src/skeleton/find_path/find_path.js";
 import { attachFindPath } from "#src/skeleton/find_path/find_path_attachment.js";

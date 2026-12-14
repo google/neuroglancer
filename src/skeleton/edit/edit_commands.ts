@@ -16,11 +16,15 @@
 
 /**
  * @file Defines the spatial skeleton edit actions, the edit command and command
- * factory a datasource implements for each, and the lookup of a source's
- * factory by action.
+ * factory a datasource implements for each, the lookup of a source's factory by
+ * action, and the editable skeleton source that holds the factories.
  */
 
-import type { SpatialSkeletonIdentityService } from "#src/skeleton/edit_queue/api.js";
+import type { SkeletonFragmentSource } from "#src/skeleton/api.js";
+import type {
+  SpatialSkeletonEditPlannerProvider,
+  SpatialSkeletonIdentityService,
+} from "#src/skeleton/edit_queue/api.js";
 import type { SpatialSkeletonQueueInputRequirements } from "#src/skeleton/edit_queue/queue_input.js";
 
 export const SpatialSkeletonActions = {
@@ -287,3 +291,20 @@ export type SpatialSkeletonSplitSkeletonsCommandFactory =
   SpatialSkeletonEditCommandFactory<
     typeof SpatialSkeletonActions.splitSkeletons
   >;
+
+export interface EditableSkeletonSource extends SkeletonFragmentSource {
+  readonly editPlannerProvider: SpatialSkeletonEditPlannerProvider;
+  readonly addNodesCommand: SpatialSkeletonAddNodesCommandFactory;
+  readonly moveNodesCommand: SpatialSkeletonMoveNodesCommandFactory;
+  readonly deleteNodesCommand: SpatialSkeletonDeleteNodesCommandFactory;
+  readonly splitSkeletonsCommand: SpatialSkeletonSplitSkeletonsCommandFactory;
+  readonly mergeSkeletonsCommand: SpatialSkeletonMergeSkeletonsCommandFactory;
+  readonly insertNodesCommand?: SpatialSkeletonInsertNodesCommandFactory;
+  readonly rerootCommand?: SpatialSkeletonRerootCommandFactory;
+  readonly editNodeDescriptionCommand?: SpatialSkeletonEditNodeDescriptionCommandFactory;
+  readonly editNodeTrueEndCommand?: SpatialSkeletonEditNodeTrueEndCommandFactory;
+  readonly editNodeRadiusCommand?: SpatialSkeletonEditNodeRadiusCommandFactory;
+  readonly editNodeConfidenceCommand?: SpatialSkeletonEditNodeConfidenceCommandFactory;
+  // The only confidence values the source can store. Without it, any value from 0 to 100.
+  readonly confidenceValues?: readonly number[];
+}

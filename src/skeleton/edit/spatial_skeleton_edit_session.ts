@@ -20,10 +20,7 @@
  * skeletons and previews.
  */
 
-import type {
-  EditableSkeletonSource,
-  SkeletonNode,
-} from "#src/skeleton/api.js";
+import type { SkeletonNode } from "#src/skeleton/api.js";
 import type {
   CompleteSkeletonCachePublication,
   CompleteSkeletonDownloadTarget,
@@ -31,6 +28,7 @@ import type {
 } from "#src/skeleton/edit/complete_skeleton_cache.js";
 import { CompleteSkeletonCache } from "#src/skeleton/edit/complete_skeleton_cache.js";
 import type {
+  EditableSkeletonSource,
   SpatialSkeletonAction,
   SpatialSkeletonEditCommand,
 } from "#src/skeleton/edit/edit_commands.js";

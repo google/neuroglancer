@@ -19,8 +19,10 @@
  * identity contracts that connect the generic edit queue to a datasource.
  */
 
-import type { EditableSkeletonSource } from "#src/skeleton/api.js";
-import type { SpatialSkeletonEditCommand } from "#src/skeleton/edit/edit_commands.js";
+import type {
+  EditableSkeletonSource,
+  SpatialSkeletonEditCommand,
+} from "#src/skeleton/edit/edit_commands.js";
 import type { SpatialSkeletonEditInverseDelta } from "#src/skeleton/edit_queue/complete_skeleton_edits.js";
 import type {
   SpatialSkeletonCommittedEditRequestAttempt,

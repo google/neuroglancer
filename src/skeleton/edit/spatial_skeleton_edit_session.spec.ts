@@ -18,12 +18,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   SkeletonEdgeDirection,
-  type EditableSkeletonSource,
   type SkeletonEdge,
   type SkeletonFragment,
   type SkeletonFragmentNode,
   type SkeletonNode,
 } from "#src/skeleton/api.js";
+import type { EditableSkeletonSource } from "#src/skeleton/edit/edit_commands.js";
 import { SpatialSkeletonActions } from "#src/skeleton/edit/edit_commands.js";
 import type { SpatialSkeletonLayerContext } from "#src/skeleton/edit/spatial_skeleton_edit_session.js";
 import {

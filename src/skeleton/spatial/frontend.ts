@@ -21,10 +21,10 @@
 
 import type { ChunkManager } from "#src/chunk_manager/frontend.js";
 import {
-  type EditableSkeletonSource,
   type SkeletonFragmentSource,
   type SkeletonSpatialIndexMetadata,
 } from "#src/skeleton/api.js";
+import type { EditableSkeletonSource } from "#src/skeleton/edit/edit_commands.js";
 import {
   freeSkeletonChunkGPUMemory,
   type PackedSkeletonGeometry,

@@ -21,20 +21,6 @@
  */
 
 import type { CoordinateSpace } from "#src/coordinate_transform.js";
-import type {
-  SpatialSkeletonAddNodesCommandFactory,
-  SpatialSkeletonInsertNodesCommandFactory,
-  SpatialSkeletonDeleteNodesCommandFactory,
-  SpatialSkeletonEditNodeDescriptionCommandFactory,
-  SpatialSkeletonEditNodeConfidenceCommandFactory,
-  SpatialSkeletonEditNodeRadiusCommandFactory,
-  SpatialSkeletonEditNodeTrueEndCommandFactory,
-  SpatialSkeletonMergeSkeletonsCommandFactory,
-  SpatialSkeletonMoveNodesCommandFactory,
-  SpatialSkeletonRerootCommandFactory,
-  SpatialSkeletonSplitSkeletonsCommandFactory,
-} from "#src/skeleton/edit/edit_commands.js";
-import type { SpatialSkeletonEditPlannerProvider } from "#src/skeleton/edit_queue/api.js";
 
 // One number per dimension of the model space, in its units, such as a position or a chunk size.
 export type SkeletonVector = ArrayLike<number>;
@@ -120,21 +106,4 @@ export interface SkeletonSpatialIndexSource {
     chunkGridPosition: SkeletonVector,
     signal: AbortSignal,
   ): Promise<SkeletonNode[]>;
-}
-
-export interface EditableSkeletonSource extends SkeletonFragmentSource {
-  readonly editPlannerProvider: SpatialSkeletonEditPlannerProvider;
-  readonly addNodesCommand: SpatialSkeletonAddNodesCommandFactory;
-  readonly moveNodesCommand: SpatialSkeletonMoveNodesCommandFactory;
-  readonly deleteNodesCommand: SpatialSkeletonDeleteNodesCommandFactory;
-  readonly splitSkeletonsCommand: SpatialSkeletonSplitSkeletonsCommandFactory;
-  readonly mergeSkeletonsCommand: SpatialSkeletonMergeSkeletonsCommandFactory;
-  readonly insertNodesCommand?: SpatialSkeletonInsertNodesCommandFactory;
-  readonly rerootCommand?: SpatialSkeletonRerootCommandFactory;
-  readonly editNodeDescriptionCommand?: SpatialSkeletonEditNodeDescriptionCommandFactory;
-  readonly editNodeTrueEndCommand?: SpatialSkeletonEditNodeTrueEndCommandFactory;
-  readonly editNodeRadiusCommand?: SpatialSkeletonEditNodeRadiusCommandFactory;
-  readonly editNodeConfidenceCommand?: SpatialSkeletonEditNodeConfidenceCommandFactory;
-  // The only confidence values the source can store. Without it, any value from 0 to 100.
-  readonly confidenceValues?: readonly number[];
 }

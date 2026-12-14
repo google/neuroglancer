@@ -54,10 +54,10 @@ import {
 import { SharedWatchableValue } from "#src/shared_watchable_value.js";
 import {
   SkeletonEdgeDirection,
-  type EditableSkeletonSource,
   type SkeletonFragmentSource,
   type SkeletonNode,
 } from "#src/skeleton/api.js";
+import type { EditableSkeletonSource } from "#src/skeleton/edit/edit_commands.js";
 import type { SpatialSkeletonEditSession } from "#src/skeleton/edit/spatial_skeleton_edit_session.js";
 import {
   getSkeletonNodeDiameter,

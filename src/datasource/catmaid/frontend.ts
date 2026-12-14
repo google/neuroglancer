@@ -56,13 +56,13 @@ import {
 } from "#src/segmentation_display_state/property_map.js";
 import {
   SkeletonEdgeDirection,
-  type EditableSkeletonSource,
   type SkeletonEdge,
   type SkeletonFragment,
   type SkeletonFragmentNode,
   type SkeletonManifest,
   type SkeletonSpatialIndexMetadata,
 } from "#src/skeleton/api.js";
+import type { EditableSkeletonSource } from "#src/skeleton/edit/edit_commands.js";
 import { SkeletonDataSourceState } from "#src/skeleton/find_path/find_path.js";
 import {
   SpatiallyIndexedSkeletonSource,
