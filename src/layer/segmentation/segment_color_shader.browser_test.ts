@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { DisplayContext } from "#src/display_context.js";
 import { makeLayer } from "#src/layer/index.js";
 import {
@@ -45,10 +45,19 @@ import {
 } from "#src/webgl/shader_ui_controls.js";
 import { trivialColorShader } from "#src/webgl/trivial_shaders.js";
 
+// Each viewer holds a WebGL context; dispose them so Chrome doesn't drop older
+// contexts while their viewers are still building layouts.
+const viewerDisposers: Disposer[] = [];
+afterEach(() => invokeDisposers(viewerDisposers.splice(0)));
+
 const setupSegmentationLayer = () => {
   const target = document.createElement("div");
   const display = new DisplayContext(target);
   const viewer = new Viewer(display);
+  viewerDisposers.push(() => {
+    viewer.dispose();
+    display.dispose();
+  });
   return makeLayer(viewer.layerSpecification, "test", { type: "segmentation" })
     .layer! as SegmentationUserLayer;
 };
