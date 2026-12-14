@@ -45,6 +45,30 @@ export function makeWatchableShaderError() {
   >(undefined);
 }
 
+export function makeAggregateWatchableShaderError(
+  refCounted: RefCounted,
+  shaderErrors: readonly WatchableShaderError[],
+) {
+  const aggregate = makeWatchableShaderError();
+  const update = () => {
+    let pending = false;
+    for (const shaderError of shaderErrors) {
+      const value = shaderError.value;
+      if (value !== undefined && value !== null) {
+        aggregate.value = value;
+        return;
+      }
+      pending ||= value === undefined;
+    }
+    aggregate.value = pending ? undefined : null;
+  };
+  for (const shaderError of shaderErrors) {
+    refCounted.registerDisposer(shaderError.changed.add(update));
+  }
+  update();
+  return aggregate;
+}
+
 export type TrackableFragmentMain = TrackableValue<string>;
 
 export function makeTrackableFragmentMain(value: string) {
@@ -269,10 +293,23 @@ export function parameterizedEmitterDependentShaderGetter<
   });
 }
 
+/**
+ * Attributes `code` to `sourceStringNumber`, then resets to source string 0, so
+ * that an error in code appended later is not blamed on `code`.
+ */
 export function shaderCodeWithLineDirective(
   code: string,
   sourceStringNumber = 1,
   line = 0,
 ) {
-  return `\n#line ${line} ${sourceStringNumber}\n` + code;
+  return `\n#line ${line} ${sourceStringNumber}\n` + code + "\n#line 1 0\n";
+}
+
+/** Renames the `main` in user shader code to `userMain`. */
+export function wrapUserShaderMain(code: string) {
+  return (
+    "\n#define main userMain\n" +
+    shaderCodeWithLineDirective(code) +
+    "\n#undef main\n"
+  );
 }

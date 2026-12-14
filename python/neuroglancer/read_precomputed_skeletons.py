@@ -96,7 +96,7 @@ class SkeletonReader(read_precomputed_annotations.AnnotationMap[int, osteoid.Ske
         skeleton = osteoid.Skeleton.from_precomputed(
             encoded,
             segid=key,
-            vertex_attributes=self.metadata["vertex_attributes"] or [],
+            vertex_attributes=self.metadata.get("vertex_attributes") or [],
         )
         skeleton.transform = self.transform
         return skeleton

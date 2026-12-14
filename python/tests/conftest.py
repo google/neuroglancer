@@ -152,6 +152,23 @@ def webdriver(_webdriver_internal, request):
     viewer.set_state({})
     viewer.actions.clear()
     viewer.config_state.set_state({})
+    # Ensure the browser has applied the empty state reset before the test
+    # mutates state; otherwise EventStreamHandler may coalesce `{}` with the
+    # test's initial state update, leaving prior position/dimensions behind.
+    _webdriver_internal.driver.execute_async_script(
+        """
+        const done = arguments[arguments.length - 1];
+        const check = () => {
+          const s = window.viewer?.state?.toJSON();
+          if (s && (!s.layers || s.layers.length === 0) && !s.dimensions && !s.position) {
+            done();
+          } else {
+            setTimeout(check, 10);
+          }
+        };
+        check();
+        """
+    )
     yield _webdriver_internal
     if request.node.rep_setup.passed and request.node.rep_call.failed:
         screenshot_dir = request.config.getoption("--failure-screenshot-dir")

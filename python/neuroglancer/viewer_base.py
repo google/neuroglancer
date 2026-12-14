@@ -18,6 +18,7 @@ import collections.abc
 import contextlib
 import json
 import re
+import time
 import typing
 from concurrent.futures import Future
 
@@ -178,17 +179,22 @@ class ViewerCommonBase:
             screenshot_id = screenshot_id + "_includeDepth"
         self._next_screenshot_id += 1
 
+        self._screenshot_callbacks[screenshot_id] = (callback, statistics_callback)
+
         def set_screenshot_id(s):
             s.screenshot = screenshot_id
 
-        self.config_state.retry_txn(set_screenshot_id, lock=True)
-        self._screenshot_callbacks[screenshot_id] = (callback, statistics_callback)
+        try:
+            self.config_state.retry_txn(set_screenshot_id, lock=True)
+        except:
+            self._screenshot_callbacks.pop(screenshot_id, None)
+            raise
 
         return future
 
     def screenshot(
         self,
-        size: tuple[int, int] | None = None,
+        size: collections.abc.Sequence[int] | None = None,
         include_depth: bool = False,
         statistics_callback: typing.Callable[
             [viewer_config_state.ScreenshotStatistics], None
@@ -207,14 +213,15 @@ class ViewerCommonBase:
 
         :returns: The screenshot.
         """
+        size_tuple = tuple(size) if size is not None else None
         try:
-            if size is not None:
+            if size_tuple is not None:
                 prior_state = self.config_state.state
                 with self.config_state.txn() as s:
                     s.show_ui_controls = False
                     s.show_panel_borders = False
-                    s.viewer_size = size
-            for _ in range(5):
+                    s.viewer_size = list(size_tuple)
+            for attempt in range(20):
                 # Allow multiple retries in case size is not respected on first attempt
                 result = self.async_screenshot(
                     include_depth=include_depth,
@@ -223,13 +230,16 @@ class ViewerCommonBase:
                 if result.screenshot is None:
                     continue
                 if (
-                    size is not None
-                    and (result.screenshot.width, result.screenshot.height) != size
+                    size_tuple is not None
+                    and (result.screenshot.width, result.screenshot.height)
+                    != size_tuple
                 ):
+                    if attempt >= 1:
+                        time.sleep(0.05)
                     continue
                 break
         finally:
-            if size is not None:
+            if size_tuple is not None:
                 self.config_state.set_state(prior_state)
         return result
 

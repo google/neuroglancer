@@ -23,7 +23,6 @@ import {
   UserLayer,
 } from "#src/layer/index.js";
 import type { LoadedDataSubsource } from "#src/layer/layer_data_source.js";
-import { Overlay } from "#src/overlay.js";
 import type { VertexAttributeInfo } from "#src/single_mesh/base.js";
 import {
   getShaderAttributeType,
@@ -50,10 +49,12 @@ import { Tab } from "#src/widget/tab_view.js";
 const SHADER_JSON_KEY = "shader";
 const SHADER_CONTROLS_JSON_KEY = "shaderControls";
 const CODE_VISIBLE_KEY = "codeVisible";
+const HIDE_INACTIVE_SHADER_CONTROLS_JSON_KEY = "hideInactiveShaderControls";
 
 export class SingleMeshUserLayer extends UserLayer {
   displayState = new SingleMeshDisplayState();
   codeVisible = new TrackableBoolean(true);
+  hideInactiveShaderControls = new TrackableBoolean(false);
 
   vertexAttributes = new WatchableValue<VertexAttributeInfo[] | undefined>(
     undefined,
@@ -61,6 +62,9 @@ export class SingleMeshUserLayer extends UserLayer {
   constructor(public managedLayer: Borrowed<ManagedUserLayer>) {
     super(managedLayer);
     this.codeVisible.changed.add(this.specificationChanged.dispatch);
+    this.hideInactiveShaderControls.changed.add(
+      this.specificationChanged.dispatch,
+    );
     this.registerDisposer(
       this.displayState.shaderControlState.changed.add(
         this.specificationChanged.dispatch,
@@ -82,6 +86,9 @@ export class SingleMeshUserLayer extends UserLayer {
   restoreState(specification: any) {
     super.restoreState(specification);
     this.codeVisible.restoreState(specification[CODE_VISIBLE_KEY]);
+    this.hideInactiveShaderControls.restoreState(
+      specification[HIDE_INACTIVE_SHADER_CONTROLS_JSON_KEY],
+    );
     this.displayState.fragmentMain.restoreState(specification[SHADER_JSON_KEY]);
     this.displayState.shaderControlState.restoreState(
       specification[SHADER_CONTROLS_JSON_KEY],
@@ -124,6 +131,8 @@ export class SingleMeshUserLayer extends UserLayer {
     x[SHADER_JSON_KEY] = this.displayState.fragmentMain.toJSON();
     x[SHADER_CONTROLS_JSON_KEY] = this.displayState.shaderControlState.toJSON();
     x[CODE_VISIBLE_KEY] = this.codeVisible.toJSON();
+    x[HIDE_INACTIVE_SHADER_CONTROLS_JSON_KEY] =
+      this.hideInactiveShaderControls.toJSON();
     return x;
   }
 
@@ -133,13 +142,13 @@ export class SingleMeshUserLayer extends UserLayer {
 
 function makeShaderCodeWidget(layer: SingleMeshUserLayer) {
   return new ShaderCodeWidget({
-    fragmentMain: layer.displayState.fragmentMain,
+    fragment: layer.displayState.fragmentMain,
     shaderError: layer.displayState.shaderError,
     shaderControlState: layer.displayState.shaderControlState,
   });
 }
 
-class VertexAttributeWidget extends RefCounted {
+export class VertexAttributeWidget extends RefCounted {
   element = document.createElement("div");
   constructor(
     public attributes: WatchableValueInterface<
@@ -215,13 +224,9 @@ class DisplayOptionsTab extends Tab {
     element.appendChild(
       makeShaderCodeWidgetTopRow(
         this.layer,
-        this.codeWidget,
-        ShaderCodeOverlay,
-        {
-          title: "Documentation on image layer rendering",
-          href: "https://github.com/google/neuroglancer/blob/master/src/sliceview/image_layer_rendering.md",
-        },
-        "neuroglancer-single-mesh-dropdown-top-row",
+        this.codeWidget.element,
+        makeShaderCodeWidget,
+        { type: "Mesh" },
       ),
     );
     element.appendChild(this.attributeWidget.element);
@@ -232,26 +237,13 @@ class DisplayOptionsTab extends Tab {
           layer.displayState.shaderControlState,
           this.layer.manager.root.display,
           this.layer,
-          { visibility: this.visibility },
+          {
+            visibility: this.visibility,
+            hideInactiveShaderControls: layer.hideInactiveShaderControls,
+          },
         ),
       ).element,
     );
-  }
-}
-
-class ShaderCodeOverlay extends Overlay {
-  attributeWidget: VertexAttributeWidget;
-  codeWidget: ShaderCodeWidget;
-  constructor(public layer: SingleMeshUserLayer) {
-    super();
-    this.attributeWidget = this.registerDisposer(
-      makeVertexAttributeWidget(layer),
-    );
-    this.codeWidget = this.registerDisposer(makeShaderCodeWidget(layer));
-    this.content.classList.add("neuroglancer-single-mesh-layer-shader-overlay");
-    this.content.appendChild(this.attributeWidget.element);
-    this.content.appendChild(this.codeWidget.element);
-    this.codeWidget.textEditor.refresh();
   }
 }
 

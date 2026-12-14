@@ -47,6 +47,14 @@ def test_map_construct():
     assert m.pop(10) == 15
 
 
+def test_typed_map_annotations_distinct():
+    StrFloatMap = json_wrappers.typed_map(str, float)
+    assert json_wrappers._get_type_annotation(IntIntMap) == json_wrappers.Map[int, int]
+    assert (
+        json_wrappers._get_type_annotation(StrFloatMap) == json_wrappers.Map[str, float]
+    )
+
+
 def test_list_construct():
     x = IntList([1, "2", 3])
     assert len(x) == 3

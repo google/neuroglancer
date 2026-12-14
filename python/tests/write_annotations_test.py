@@ -62,11 +62,28 @@ def test_annotation_writer_ellipsoid(tmp_path: pathlib.Path):
     writer = write_annotations.AnnotationWriter(
         coordinate_space=coordinate_space, annotation_type="ellipsoid"
     )
-    writer.add_ellipsoid([2, 5], [3, 6])
+    writer.add_ellipsoid([20, 50], [3, 6])
+    np.testing.assert_array_equal(writer.lower_bound, [17, 44])
+    np.testing.assert_array_equal(writer.upper_bound, [23, 56])
     writer.write(tmp_path)
     assert os.path.exists(os.path.join(tmp_path, "info"))
     assert os.path.exists(os.path.join(tmp_path, "spatial0"))
     assert os.path.exists(os.path.join(tmp_path, "by_id"))
+
+
+def test_annotation_writer_get_dtype():
+    coordinate_space = neuroglancer.CoordinateSpace(names=["x", "y", "z"], units="m")
+    point_writer = write_annotations.AnnotationWriter(
+        coordinate_space=coordinate_space, annotation_type="point"
+    )
+    assert isinstance(point_writer.get_dtype(), np.dtype)
+
+    polyline_writer = write_annotations.AnnotationWriter(
+        coordinate_space=coordinate_space, annotation_type="polyline"
+    )
+    assert isinstance(polyline_writer.get_dtype(), np.dtype)
+    poly_dtype = polyline_writer.get_dtype(4)
+    assert poly_dtype["geometry"].shape == (12,)
 
 
 def test_annotation_writer_polyline(tmp_path: pathlib.Path):

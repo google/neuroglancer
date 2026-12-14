@@ -101,6 +101,12 @@ def test_layers():
     ]
 
     layers_rw = viewer_state.Layers(layer_json)
+    layers_rw[0:1] = [viewer_state.ManagedLayer("c", viewer_state.ImageLayer())]
+    assert [layer.name for layer in layers_rw] == ["c", "b"]
+    with pytest.raises(TypeError):
+        layers_rw[0:1] = ["not_a_layer"]  # type: ignore[list-item]
+
+    layers_rw = viewer_state.Layers(layer_json)
     del layers_rw[:]
     assert layers_rw.to_json() == []
 
@@ -112,6 +118,35 @@ def test_tool():
 
     p2 = viewer_state.ShaderControlTool(control="abc")
     assert p2.control == "abc"
+
+
+def test_voxel_editing_tools():
+    p = viewer_state.Tool("paintBrush")
+    assert isinstance(p, viewer_state.PaintBrushTool)
+    assert viewer_state.UndoPaintTool(layer="seg").to_json() == {
+        "type": "undoPaint",
+        "layer": "seg",
+    }
+
+
+def test_voxel_editing_state():
+    layer = viewer_state.SegmentationLayer(
+        source={
+            "url": "zarr://http://localhost/seg",
+            "subsources": {"default": {"enabled": True, "writingEnabled": True}},
+        },
+        voxelEditing={"paintValue": "18446744073709551615", "brushShape": "sphere"},
+    )
+    assert layer.source[0].subsources["default"].writing_enabled is True
+    assert layer.voxel_editing.paint_value == 2**64 - 1
+    assert layer.voxel_editing.brush_shape == "sphere"
+    assert layer.voxel_editing.brush_radius == 3
+
+    layer.voxel_editing.paint_value = -5
+    layer.voxel_editing.erase_paint_value_only = True
+    json = layer.to_json()["voxelEditing"]
+    assert json["paintValue"] == "-5"
+    assert json["erasePaintValueOnly"] is True
 
 
 def test_annotation():
