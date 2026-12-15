@@ -522,7 +522,8 @@ void main() {
       break;
     }
 
-    curChunkPosition = position - uTranslation;
+    // A sample on the upper face of the box would read the voxel past it.
+    curChunkPosition = min(position - uTranslation, ceil(boxEnd - uTranslation) - 0.5);
     userMain();
     ${glsl_handleMaxProjectionUpdate}
   }
