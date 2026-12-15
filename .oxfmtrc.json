@@ -6,6 +6,10 @@
     {
       "files": ["**/tsconfig.json", ".oxlintrc.json"],
       "language": "jsonc"
+    },
+    {
+      "files": ["**/.parcelrc"],
+      "language": "json5"
     }
   ],
   "ignorePatterns": [
