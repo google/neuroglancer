@@ -306,9 +306,12 @@ async function resolveOmeMultiscale(
 ): Promise<ZarrMultiscaleInfo> {
   const scaleZarrMetadata = await Promise.all(
     multiscale.scales.map(async (scale) => {
+      // The multiscale metadata gives each scale's dimension names, units and transform, so
+      // per-array attributes (`.zattrs` in zarr v2) are not read.
       const metadata = await getMetadata(sharedKvStoreContext, scale.url, {
         ...options,
         expectedNodeType: "array",
+        readArrayAttributes: false,
       });
       if (metadata === undefined) {
         throw new Error(
@@ -386,9 +389,15 @@ async function getMetadata(
     zarrVersion?: 2 | 3 | undefined;
     expectedNodeType?: NodeType | undefined;
     explicitDimensionSeparator?: DimensionSeparator | undefined;
+    // If `false`, `expectedNodeType` must be `"array"`, and zarr v2 `.zattrs` is not read: the
+    // returned metadata has no user attributes, dimension names or dimension units.
+    readArrayAttributes?: boolean;
   } & Partial<ProgressOptions>,
 ): Promise<Metadata | undefined> {
   if (options.zarrVersion === 2) {
+    const skipAttributes =
+      options.readArrayAttributes === false &&
+      options.expectedNodeType === "array";
     const [zarray, zattrs] = await Promise.all([
       getJsonResource(
         sharedKvStoreContext,
@@ -396,12 +405,14 @@ async function getMetadata(
         "zarr v2 array metadata",
         options,
       ),
-      getJsonResource(
-        sharedKvStoreContext,
-        joinBaseUrlAndPath(url, ".zattrs"),
-        "zarr v2 attributes",
-        options,
-      ),
+      skipAttributes
+        ? undefined
+        : getJsonResource(
+            sharedKvStoreContext,
+            joinBaseUrlAndPath(url, ".zattrs"),
+            "zarr v2 attributes",
+            options,
+          ),
     ]);
     if (zarray === undefined) {
       if (zattrs === undefined) {
