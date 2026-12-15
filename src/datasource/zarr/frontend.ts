@@ -154,22 +154,17 @@ export class MultiscaleVolumeChunkSource extends GenericMultiscaleVolumeChunkSou
           chunkDataSizes: [permutedChunkShape],
           volumeSourceOptions,
           fillValue: metadata.fillValue,
-        }).map(
-          (spec): SliceViewSingleResolutionSource<VolumeChunkSource> => ({
-            chunkSource: this.chunkManager.getChunkSource(
-              ZarrVolumeChunkSource,
-              {
-                sharedKvStoreContext: this.sharedKvStoreContext,
-                spec,
-                parameters: {
-                  url: scale.url,
-                  metadata,
-                },
-              },
-            ),
-            chunkToMultiscaleTransform: transform,
+        }).map((spec): SliceViewSingleResolutionSource<VolumeChunkSource> => ({
+          chunkSource: this.chunkManager.getChunkSource(ZarrVolumeChunkSource, {
+            sharedKvStoreContext: this.sharedKvStoreContext,
+            spec,
+            parameters: {
+              url: scale.url,
+              metadata,
+            },
           }),
-        );
+          chunkToMultiscaleTransform: transform,
+        }));
       }),
     );
   }

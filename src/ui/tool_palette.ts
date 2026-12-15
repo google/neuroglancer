@@ -790,7 +790,7 @@ export class ToolPalettePanel extends SidePanel {
       const seenTools = new Set(tools);
       const numTools = tools.length;
       const seenLayerGroups = new Set();
-      for (let toolIndex = 0; toolIndex < numTools; ) {
+      for (let toolIndex = 0; toolIndex < numTools;) {
         let tool = tools[toolIndex];
         const { localBinder } = tool;
         if (localBinder instanceof LayerToolBinder) {

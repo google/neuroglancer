@@ -67,7 +67,9 @@ export interface LayerControlFactory<
 export interface LayerControlDefinition<
   LayerType extends UserLayer,
   ControlType = unknown,
-> extends LayerControlLabelOptions<LayerType>,
+>
+  extends
+    LayerControlLabelOptions<LayerType>,
     LayerControlFactory<LayerType, ControlType> {}
 
 function makeControl<LayerType extends UserLayer>(

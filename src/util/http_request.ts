@@ -102,7 +102,7 @@ export async function fetchOk(
   input: RequestInfo,
   init?: RequestInitWithProgress,
 ): Promise<Response> {
-  for (let requestAttempt = 0; ; ) {
+  for (let requestAttempt = 0; ;) {
     init?.signal?.throwIfAborted();
     let response: Response;
     try {

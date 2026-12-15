@@ -33,8 +33,7 @@ import { fetchOk } from "#src/util/http_request.js";
 
 export class ReadableHttpKvStore<
   SharedKvStoreContext extends SharedKvStoreContextBase,
-> implements KvStore
-{
+> implements KvStore {
   constructor(
     public sharedKvStoreContext: SharedKvStoreContext,
     public baseUrl: string,

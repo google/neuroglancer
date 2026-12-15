@@ -915,8 +915,7 @@ interface LinkableState<T> extends RefCounted, Trackable {
 abstract class LinkedBase<
   T extends LinkableState<T>,
   Link extends TrackableLinkInterface = TrackableNavigationLink,
-> implements Trackable
-{
+> implements Trackable {
   value: T;
   get changed() {
     return this.value.changed;
@@ -956,8 +955,8 @@ abstract class LinkedBase<
 }
 
 abstract class SimpleLinkedBase<
-    T extends RefCounted & Trackable & { assign(other: T): void },
-  >
+  T extends RefCounted & Trackable & { assign(other: T): void },
+>
   extends LinkedBase<T, TrackableNavigationSimpleLink>
   implements Trackable {}
 

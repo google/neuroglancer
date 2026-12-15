@@ -275,14 +275,12 @@ export abstract class SliceViewRenderLayer<
 
 SliceViewRenderLayer.prototype.RPC_TYPE_ID = SLICEVIEW_RENDERLAYER_RPC_ID;
 
-export interface SliceViewPanelReadyRenderContext
-  extends ThreeDimensionalReadyRenderContext {
+export interface SliceViewPanelReadyRenderContext extends ThreeDimensionalReadyRenderContext {
   sliceView: SliceView;
 }
 
 export interface SliceViewPanelRenderContext
-  extends SliceViewPanelReadyRenderContext,
-    ThreeDimensionalRenderContext {
+  extends SliceViewPanelReadyRenderContext, ThreeDimensionalRenderContext {
   emitter: ShaderModule;
 
   /**

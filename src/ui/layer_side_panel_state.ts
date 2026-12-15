@@ -318,7 +318,7 @@ export class UserLayerSidePanelsState {
         panel.tabsChanged.dispatch();
       }
     };
-    for (let i = 1; i < panels.length; ) {
+    for (let i = 1; i < panels.length;) {
       const panel = panels[i];
       if (panel.location.visible) {
         updatePanelTabs(panel);

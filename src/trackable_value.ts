@@ -277,8 +277,7 @@ export class WatchableRefCounted<T extends RefCounted>
 }
 
 export interface TrackableValueInterface<T>
-  extends WatchableValueInterface<T>,
-    Trackable {}
+  extends WatchableValueInterface<T>, Trackable {}
 
 export class TrackableRefCounted<T extends RefCounted>
   extends WatchableRefCounted<T>

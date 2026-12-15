@@ -102,17 +102,15 @@ export default defineConfig<ClientTestOptions>({
         dependencies: installNodeModulesDependencies,
       }),
     ),
-    ...CLIENTS.map(
-      ({ name, clientDir, distDir }): ClientTestProject => ({
-        name: `${name}:capture_build_screenshot`,
-        testDir: "tests/example_project_test",
-        testMatch: /capture_build_screenshot\.ts/,
-        timeout: SCREENSHOT_TEST_TIMEOUT,
-        use: { clientDir: path.join(clientDir, distDir) },
-        dependencies: [`${name}:build_client`, "reset_screenshots"],
-        teardown: "compare_screenshots",
-      }),
-    ),
+    ...CLIENTS.map(({ name, clientDir, distDir }): ClientTestProject => ({
+      name: `${name}:capture_build_screenshot`,
+      testDir: "tests/example_project_test",
+      testMatch: /capture_build_screenshot\.ts/,
+      timeout: SCREENSHOT_TEST_TIMEOUT,
+      use: { clientDir: path.join(clientDir, distDir) },
+      dependencies: [`${name}:build_client`, "reset_screenshots"],
+      teardown: "compare_screenshots",
+    })),
     ...CLIENTS.map(
       ({
         name,

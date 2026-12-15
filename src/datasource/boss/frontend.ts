@@ -460,27 +460,22 @@ export class BossMultiscaleVolumeChunkSource extends MultiscaleVolumeChunkSource
           baseVoxelOffset: baseVoxelOffset,
           upperVoxelBound: imageSize,
           volumeSourceOptions,
-        }).map(
-          (spec): SliceViewSingleResolutionSource<VolumeChunkSource> => ({
-            chunkSource: this.chunkManager.getChunkSource(
-              BossVolumeChunkSource,
-              {
-                credentialsProvider: this.credentialsProvider,
-                spec,
-                parameters: {
-                  baseUrl: this.baseUrl,
-                  collection: this.experimentInfo.collection,
-                  experiment: this.experimentInfo.key,
-                  channel: this.channel,
-                  resolution: scaleInfo.key,
-                  encoding: this.encoding,
-                  window: this.window,
-                },
-              },
-            ),
-            chunkToMultiscaleTransform,
+        }).map((spec): SliceViewSingleResolutionSource<VolumeChunkSource> => ({
+          chunkSource: this.chunkManager.getChunkSource(BossVolumeChunkSource, {
+            credentialsProvider: this.credentialsProvider,
+            spec,
+            parameters: {
+              baseUrl: this.baseUrl,
+              collection: this.experimentInfo.collection,
+              experiment: this.experimentInfo.key,
+              channel: this.channel,
+              resolution: scaleInfo.key,
+              encoding: this.encoding,
+              window: this.window,
+            },
           }),
-        );
+          chunkToMultiscaleTransform,
+        }));
       }),
     );
   }

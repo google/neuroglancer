@@ -50,8 +50,7 @@ export interface BaseKvStoreProvider {
   ) => Promise<CompletionResult | undefined>;
 }
 
-export interface BaseKvStoreCompleteUrlOptions
-  extends Partial<ProgressOptions> {
+export interface BaseKvStoreCompleteUrlOptions extends Partial<ProgressOptions> {
   url: UrlWithParsedScheme;
 }
 
@@ -68,8 +67,7 @@ export interface KvStoreAdapterProvider {
   ) => Promise<CompletionResult | undefined>;
 }
 
-export interface KvStoreAdapterCompleteUrlOptions
-  extends Partial<ProgressOptions> {
+export interface KvStoreAdapterCompleteUrlOptions extends Partial<ProgressOptions> {
   url: UrlWithParsedScheme;
   base: KvStoreWithPath;
 }

@@ -98,7 +98,7 @@ export async function decodeArray(
   signal: AbortSignal,
 ): Promise<ArrayBufferView<ArrayBuffer>> {
   const bytesToBytes = codecs[CodecKind.bytesToBytes];
-  for (let i = bytesToBytes.length; i--; ) {
+  for (let i = bytesToBytes.length; i--;) {
     const codec = bytesToBytes[i];
     const impl = codecRegistry[CodecKind.bytesToBytes].get(codec.name);
     if (impl === undefined) {
@@ -123,7 +123,7 @@ export async function decodeArray(
   }
 
   const arrayToArray = codecs[CodecKind.arrayToArray];
-  for (let i = arrayToArray.length; i--; ) {
+  for (let i = arrayToArray.length; i--;) {
     const codec = arrayToArray[i];
     const impl = codecRegistry[CodecKind.arrayToArray].get(codec.name);
     if (impl === undefined) {

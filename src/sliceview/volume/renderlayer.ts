@@ -314,8 +314,9 @@ export interface RenderLayerBaseOptions extends SliceViewRenderLayerOptions {
   channelCoordinateSpace?: WatchableValueInterface<CoordinateSpace>;
 }
 
-export interface RenderLayerOptions<ShaderParameters>
-  extends RenderLayerBaseOptions {
+export interface RenderLayerOptions<
+  ShaderParameters,
+> extends RenderLayerBaseOptions {
   fallbackShaderParameters?: WatchableValueInterface<ShaderParameters>;
   shaderParameters: WatchableValueInterface<ShaderParameters>;
   encodeShaderParameters?: (parameters: ShaderParameters) => any;

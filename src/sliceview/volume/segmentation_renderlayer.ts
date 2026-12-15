@@ -87,8 +87,7 @@ export class EquivalencesHashMap {
 }
 
 export interface SliceViewSegmentationDisplayState
-  extends SegmentationDisplayState,
-    RenderLayerBaseOptions {
+  extends SegmentationDisplayState, RenderLayerBaseOptions {
   selectedAlpha: WatchableValueInterface<number>;
   notSelectedAlpha: WatchableValueInterface<number>;
   tempNotSelectedAlpha2d: WatchableValueInterface<number | undefined>;

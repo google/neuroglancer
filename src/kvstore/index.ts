@@ -97,9 +97,7 @@ export interface WritableKvStore<Key = string> {
 }
 
 export interface KvStore<Key = string>
-  extends ReadableKvStore<Key>,
-    ListableKvStore,
-    WritableKvStore<Key> {
+  extends ReadableKvStore<Key>, ListableKvStore, WritableKvStore<Key> {
   // Indicates that the only valid key is the empty string.
   singleKey?: boolean;
 }

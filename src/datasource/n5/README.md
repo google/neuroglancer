@@ -37,7 +37,7 @@ formats are supported. `FILE_URL` must specify a directory with the following co
 - `attributes.json`: Specifies the multi-scale metadata with the following attributes:
   - `"downsamplingFactors"`: array of arrays, where `downsamplingFactors[i]` is an array specifying
     the downsampling factor for each dimension of scale `i`. For example, `[[1, 1, 1], [2, 2, 1],
-[4, 4, 1]]` indicates that there are three downsampling levels, where scale `s0` is full
+    [4, 4, 1]]` indicates that there are three downsampling levels, where scale `s0` is full
     resolution, scale `s1` is downsampled by `2` in the first two dimensions and `1` in the third
     dimension, and scale `s2` is downsampled by `4` in the first two dimensions and `1` in the third
     dimensions. For compatibility with [n5-viewer](https://github.com/saalfeldlab/n5-viewer), this

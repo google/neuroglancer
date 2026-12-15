@@ -26,8 +26,7 @@ exclude python/Dockerfile
 exclude python/CMakeLists.txt
 exclude MANIFEST.in
 exclude *.ts
-exclude .prettierrc.yml
-exclude .prettierignore
+exclude .oxfmtrc.json
 exclude eslint.config.js
 exclude .ncurc.yml
 exclude index.html

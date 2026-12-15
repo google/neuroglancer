@@ -178,8 +178,7 @@ function setViewerUiConfiguration(
 }
 
 export interface ViewerOptions
-  extends ViewerUIOptions,
-    VisibilityPrioritySpecification {
+  extends ViewerUIOptions, VisibilityPrioritySpecification {
   dataContext: Owned<DataManagementContext>;
   element: HTMLElement;
   credentialsManager: CredentialsManager;
@@ -536,7 +535,9 @@ export class Viewer extends RefCounted implements ViewerState {
    * Logical and of each `VIEWER_UI_CONTROL_CONFIG_OPTIONS` option with the value of showUIControls.
    */
   uiControlVisibility: {
-    [key in (typeof VIEWER_UI_CONTROL_CONFIG_OPTIONS)[number]]: WatchableValueInterface<boolean>;
+    [
+      key in (typeof VIEWER_UI_CONTROL_CONFIG_OPTIONS)[number]
+    ]: WatchableValueInterface<boolean>;
   } = <any>{};
 
   showLayerDialog: boolean;

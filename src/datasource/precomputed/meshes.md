@@ -68,11 +68,11 @@ the following format:
   each level of detail.
 - For each `lod` in the range `[0, num_lods)`:
   - `fragment_positions`: `num_fragments_per_lod[lod]*3` uint32le, C order `[3,
-numFragments_per_lod[lod]]` array specifying the `x`, `y`, and `z` coordinates of the octree
+    numFragments_per_lod[lod]]` array specifying the `x`, `y`, and `z` coordinates of the octree
     nodes for the given `lod`. The node positions must be in `x`, `y`, `z` Z-curve order. The node
     corresponds to the axis-aligned bounding box within the "stored model" coordinate space with an
     origin of: `grid_origin + [x, y, z] * chunk_shape * (2**lod)` and a shape of `chunk_shape *
-(2**lod)`.
+    (2**lod)`.
   - `fragment_offsets`: `num_fragments_per_lod[lod]` uint32le, specifies the size in bytes of the
     encoded mesh fragment in the [mesh fragment data
     file](#multi-resolution-mesh-fragment-data-file-format) corresponding to each octree node in the

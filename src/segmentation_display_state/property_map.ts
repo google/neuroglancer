@@ -1318,7 +1318,10 @@ export function executeSegmentQuery(
     } else if (fieldId === "label") {
       sortByLabel(orderCoeff);
     } else {
-      sortByProperty(properties.find((p) => p.id === fieldId)!, orderCoeff);
+      sortByProperty(
+        properties.find((p) => p.id === fieldId)!,
+        orderCoeff,
+      );
     }
   }
 

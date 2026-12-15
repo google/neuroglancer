@@ -157,7 +157,7 @@ async function listSubtree(
       );
     }
     const promises: Promise<void>[] = [];
-    for (let entryIndex = lower; entryIndex < upper; ) {
+    for (let entryIndex = lower; entryIndex < upper;) {
       const entry = entries[entryIndex];
       ++entryIndex;
       const { key } = entry;
@@ -199,7 +199,7 @@ async function listSubtree(
       entries,
       prefixForCurrentNode,
     );
-    for (let entryIndex = lower; entryIndex < upper; ) {
+    for (let entryIndex = lower; entryIndex < upper;) {
       const entry = entries[entryIndex];
       ++entryIndex;
       const { key } = entry;

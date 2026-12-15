@@ -68,8 +68,7 @@ export interface ImageFormatOptionsPayload {
 }
 
 export interface SubvolumePayload
-  extends ChangeStackAwarePayload,
-    GeometryAwarePayload {
+  extends ChangeStackAwarePayload, GeometryAwarePayload {
   image_format_options?: ImageFormatOptionsPayload;
   subvolume_format?: "RAW" | "SINGLE_IMAGE";
 }

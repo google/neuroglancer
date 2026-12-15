@@ -110,12 +110,11 @@ export interface FrontendTransformedSource<
   chunkDisplayTransform: ChunkDisplayTransformParameters;
 }
 
-interface FrontendVisibleLayerSources
-  extends VisibleLayerSources<
-    SliceViewRenderLayer,
-    SliceViewChunkSource,
-    FrontendTransformedSource
-  > {
+interface FrontendVisibleLayerSources extends VisibleLayerSources<
+  SliceViewRenderLayer,
+  SliceViewChunkSource,
+  FrontendTransformedSource
+> {
   transformGeneration: number;
   lastSeenGeneration: number;
   disposers: Disposer[];
@@ -615,9 +614,9 @@ export interface SliceViewChunkSourceOptions<
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export abstract class SliceViewChunkSource<
-    Spec extends SliceViewChunkSpecification = SliceViewChunkSpecification,
-    ChunkType extends SliceViewChunk = SliceViewChunk,
-  >
+  Spec extends SliceViewChunkSpecification = SliceViewChunkSpecification,
+  ChunkType extends SliceViewChunk = SliceViewChunk,
+>
   extends ChunkSource
   implements SliceViewChunkSourceInterface
 {

@@ -70,8 +70,7 @@ import {
   SharedObject,
 } from "#src/worker_rpc.js";
 
-export interface AnnotationGeometryChunkSourceOptions
-  extends SliceViewChunkSourceOptions {
+export interface AnnotationGeometryChunkSourceOptions extends SliceViewChunkSourceOptions {
   spec: AnnotationGeometryChunkSpecification;
   parent: Borrowed<MultiscaleAnnotationSource>;
 }

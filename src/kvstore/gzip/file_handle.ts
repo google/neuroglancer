@@ -26,9 +26,9 @@ import { decodeGzipStream } from "#src/util/gzip.js";
 
 export const EXPECTED_HEADER_OVERHEAD = 100;
 
-export class GzipFileHandle<BaseHandle extends FileHandle = FileHandle>
-  implements FileHandle
-{
+export class GzipFileHandle<
+  BaseHandle extends FileHandle = FileHandle,
+> implements FileHandle {
   constructor(
     public base: BaseHandle,
     public format: CompressionFormat,

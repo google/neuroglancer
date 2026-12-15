@@ -38,7 +38,7 @@ export function getListResponseFromSnapshot(
     (index) => !nodes[index].path.startsWith(prefix),
   );
   const response: ListResponse = { entries: [], directories: [] };
-  for (let index = startIndex; index < endIndex; ) {
+  for (let index = startIndex; index < endIndex;) {
     const node = nodes[index];
     const { path } = node;
     const i = path.indexOf("/", prefix.length);

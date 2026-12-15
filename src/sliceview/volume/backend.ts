@@ -70,8 +70,7 @@ interface ChunkWithGridPositionAndDataSize extends Chunk {
   chunkDataSize: Uint32Array | null;
 }
 
-interface SliceViewChunkSpecWithOffsetAndDatatype
-  extends SliceViewChunkSpecification<Uint32Array> {
+interface SliceViewChunkSpecWithOffsetAndDatatype extends SliceViewChunkSpecification<Uint32Array> {
   baseVoxelOffset: Float32Array;
   dataType: DataType;
 }

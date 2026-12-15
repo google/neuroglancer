@@ -108,8 +108,9 @@ export type TypedBigIntArray<
   TArrayBuffer extends ArrayBufferLike = ArrayBufferLike,
 > = BigInt64Array<TArrayBuffer> | BigUint64Array<TArrayBuffer>;
 
-export type TypedArray<TArrayBuffer extends ArrayBufferLike = ArrayBufferLike> =
-  TypedNumberArray<TArrayBuffer> | TypedBigIntArray<TArrayBuffer>;
+export type TypedArray<
+  TArrayBuffer extends ArrayBufferLike = ArrayBufferLike,
+> = TypedNumberArray<TArrayBuffer> | TypedBigIntArray<TArrayBuffer>;
 
 /**
  * Returns an array of size newSize that starts with the contents of array.
@@ -362,7 +363,7 @@ export function getInsertPermutation(
     return newToOld;
   }
   newToOld[targetIndex] = sourceIndex;
-  for (let oldDim = 0, newDim = 0; oldDim < n; ) {
+  for (let oldDim = 0, newDim = 0; oldDim < n;) {
     if (oldDim === sourceIndex) {
       ++oldDim;
       continue;

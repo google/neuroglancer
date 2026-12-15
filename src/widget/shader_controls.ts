@@ -54,8 +54,7 @@ import { selectLayerControl } from "#src/widget/layer_control_select.js";
 import { Tab } from "#src/widget/tab_view.js";
 import { transferFunctionLayerControl } from "#src/widget/transfer_function.js";
 
-export interface LegendShaderOptions
-  extends ParameterizedEmitterDependentShaderOptions {
+export interface LegendShaderOptions extends ParameterizedEmitterDependentShaderOptions {
   initializeShader: (shaderResult: ParameterizedShaderGetterResult) => void;
 }
 

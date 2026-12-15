@@ -48,8 +48,9 @@ export interface CodecResolver {
   kind: CodecKind;
 }
 
-export interface ArrayToArrayCodecResolver<Configuration>
-  extends CodecResolver {
+export interface ArrayToArrayCodecResolver<
+  Configuration,
+> extends CodecResolver {
   kind: CodecKind.arrayToArray;
   resolve(
     configuration: unknown,
@@ -65,8 +66,9 @@ export interface ArrayToArrayCodecResolver<Configuration>
   ): CodecArrayLayoutInfo;
 }
 
-export interface ArrayToBytesCodecResolver<Configuration>
-  extends CodecResolver {
+export interface ArrayToBytesCodecResolver<
+  Configuration,
+> extends CodecResolver {
   kind: CodecKind.arrayToBytes;
   resolve(
     configuration: unknown,
@@ -82,8 +84,9 @@ export interface ArrayToBytesCodecResolver<Configuration>
   ): CodecArrayLayoutInfo;
 }
 
-export interface BytesToBytesCodecResolver<Configuration>
-  extends CodecResolver {
+export interface BytesToBytesCodecResolver<
+  Configuration,
+> extends CodecResolver {
   kind: CodecKind.bytesToBytes;
   resolve(
     configuration: unknown,
