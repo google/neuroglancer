@@ -186,30 +186,16 @@ void main() {
     expect_color([0, 0, 0, 255])
 
 
-def read_hidden_count(driver):
-    from selenium.webdriver.common.by import By
-
-    return driver.find_element(
-        By.CSS_SELECTOR, ".neuroglancer-shader-controls-hidden-count"
-    ).text
-
-
 def expect_hidden_count(webdriver, text):
-    from selenium.common.exceptions import NoSuchElementException, TimeoutException
-    from selenium.webdriver.support.wait import WebDriverWait
+    from playwright.sync_api import expect
 
     webdriver.sync()
-    try:
-        WebDriverWait(
-            webdriver.driver, 5, ignored_exceptions=[NoSuchElementException]
-        ).until(lambda driver: read_hidden_count(driver) == text)
-    except TimeoutException:
-        assert read_hidden_count(webdriver.driver) == text
+    expect(
+        webdriver.page.locator(".neuroglancer-shader-controls-hidden-count")
+    ).to_have_text(text, use_inner_text=True)
 
 
 def test_hidden_controls_follow_the_shaders_that_draw(webdriver):
-    from selenium.webdriver.common.by import By
-
     with webdriver.viewer.txn() as s:
         s.dimensions = neuroglancer.CoordinateSpace(
             names=["x", "y", "z"], units="nm", scales=[1, 1, 1]
@@ -244,9 +230,7 @@ void main() {
         s.layout = "4panel"
 
     def click_layout_button(layout):
-        webdriver.driver.find_element(
-            By.CSS_SELECTOR, f'button[title="Switch to {layout} layout."]'
-        ).click()
+        webdriver.page.locator(f'button[title="Switch to {layout} layout."]').click()
 
     def set_volume_rendering_mode(mode):
         with webdriver.viewer.txn() as s:

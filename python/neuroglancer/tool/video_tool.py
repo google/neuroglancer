@@ -576,16 +576,15 @@ def run_render(args):
             description=frame_desc,
         )
 
-    with neuroglancer.tool.screenshot.get_viewers(args) as viewers:
-        neuroglancer.tool.screenshot.capture_screenshots_in_parallel(
-            viewers=viewers,
-            request_iter=[
-                make_request(state_to_capture) for state_to_capture in states_to_capture
-            ],
-            refresh_browser_timeout=args.refresh_browser_timeout,
-            num_to_prefetch=args.prefetch,
-            total_requests=len(states_to_capture),
-        )
+    neuroglancer.tool.screenshot.capture_screenshots_in_parallel(
+        viewer_factories=neuroglancer.tool.screenshot.get_viewer_factories(args),
+        request_iter=[
+            make_request(state_to_capture) for state_to_capture in states_to_capture
+        ],
+        refresh_browser_timeout=args.refresh_browser_timeout,
+        num_to_prefetch=args.prefetch,
+        total_requests=len(states_to_capture),
+    )
 
 
 def run_pan(args):

@@ -1,5 +1,3 @@
-from selenium.webdriver.common.by import By
-
 rec.begin(
     {
         "layers": [
@@ -15,43 +13,37 @@ rec.begin(
 )
 
 
+page = rec.webdriver.page
 rec.add_labels(
     [
         (
-            rec.webdriver.driver.find_elements(
-                By.CSS_SELECTOR,
+            page.locator(
                 ".neuroglancer-coordinate-space-transform-input-scale-container",
-            ),
+            ).all(),
             "top",
             "Source dimension units",
         ),
         (
-            rec.webdriver.driver.find_elements(
-                By.CSS_SELECTOR, ".neuroglancer-coordinate-space-transform-coeff"
-            ),
+            page.locator(".neuroglancer-coordinate-space-transform-coeff").all(),
             "bottom",
             "Affine transform matrix",
         ),
         (
-            rec.webdriver.driver.find_elements(
-                By.CSS_SELECTOR, ".neuroglancer-coordinate-space-transform-output-label"
-            ),
+            page.locator(".neuroglancer-coordinate-space-transform-output-label").all(),
             "left",
             "Output dimension labels",
         ),
         (
-            rec.webdriver.driver.find_elements(
-                By.CSS_SELECTOR,
+            page.locator(
                 ".neuroglancer-coordinate-space-transform-output-scale-container",
-            ),
+            ).all(),
             "bottom",
             "Output dimension units",
         ),
         (
-            rec.webdriver.driver.find_elements(
-                By.CSS_SELECTOR,
-                ".neuroglancer-coordinate-space-transform-output-extend",
-            ),
+            page.locator(
+                ".neuroglancer-coordinate-space-transform-output-extend"
+            ).all(),
             "left",
             "Extend output space",
         ),

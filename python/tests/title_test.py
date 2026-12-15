@@ -32,18 +32,18 @@ def test_title(webdriver):
 
     webdriver.sync()
 
-    assert webdriver.driver.title == "neuroglancer"
+    assert webdriver.page.title() == "neuroglancer"
 
     with webdriver.viewer.txn() as s:
         s.title = "the title"
 
     webdriver.sync()
 
-    assert webdriver.driver.title == "the title - neuroglancer"
+    assert webdriver.page.title() == "the title - neuroglancer"
 
     with webdriver.viewer.txn() as s:
         s.title = None
 
     webdriver.sync()
 
-    assert webdriver.driver.title == "neuroglancer"
+    assert webdriver.page.title() == "neuroglancer"

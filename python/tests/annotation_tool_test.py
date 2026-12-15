@@ -76,22 +76,22 @@ def setup_viewer(viewer):
     ],
 )
 def test_annotate(webdriver, tool, tool_class, annotation_class, num_clicks):
-    from selenium.webdriver.common.keys import Keys
-
     setup_viewer(viewer=webdriver.viewer)
     with webdriver.viewer.txn() as s:
         s.layers["a"].tool = tool
         assert isinstance(s.layers["a"].tool, tool_class)
     webdriver.sync()
-    chain = webdriver.action_chain().key_down(Keys.CONTROL)
-    for i in range(num_clicks):
-        chain.move_to_element_with_offset(
-            webdriver.root_element, 10 + 10 * i, 10 + 10 * i
-        ).click()
-    chain.key_up(Keys.CONTROL)
+    page = webdriver.page
+    width, height = webdriver.window_size
+    page.keyboard.down("Control")
+    try:
+        for i in range(num_clicks):
+            page.mouse.click(width // 2 + 10 + 10 * i, height // 2 + 10 + 10 * i)
+    finally:
+        page.keyboard.up("Control")
     if tool == "annotatePolyline":
-        chain.send_keys(Keys.RETURN, Keys.ENTER)
-    chain.perform()
+        page.keyboard.press("Enter")
+        page.keyboard.press("NumpadEnter")
     webdriver.sync()
     annotations = webdriver.viewer.state.layers["a"].annotations
     assert len(annotations) == 1

@@ -24,9 +24,11 @@ webdriver = neuroglancer.webdriver.Webdriver(
 
 
 def get_loading_progress():
-    return webdriver.driver.execute_script(
+    return webdriver.page.evaluate(
         """
-const userLayer = viewer.layerManager.getLayerByName("segmentation").layer;
-return userLayer.renderLayers.map(x => x.layerChunkProgressInfo)
- """
+() => {
+    const userLayer = viewer.layerManager.getLayerByName("segmentation").layer;
+    return userLayer.renderLayers.map(x => x.layerChunkProgressInfo);
+}
+"""
     )

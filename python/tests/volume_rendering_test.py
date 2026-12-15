@@ -195,7 +195,8 @@ def test_volume_rendering_picking_does_not_occlude_mesh(webdriver, orthographic)
 
     webdriver.sync()
 
-    webdriver.action_chain().move_to_element(webdriver.root_element).click().perform()
+    width, height = webdriver.window_size
+    webdriver.page.mouse.click(width // 2, height // 2)
 
     assert event.wait(timeout=30.0), "Pick action was not triggered"
     action_state = result[0]
@@ -217,7 +218,7 @@ def test_volume_rendering_picking_does_not_occlude_mesh(webdriver, orthographic)
         s.projection_orientation = [0, 1, 0, 0]
     webdriver.sync()
 
-    webdriver.action_chain().move_to_element(webdriver.root_element).click().perform()
+    webdriver.page.mouse.click(width // 2, height // 2)
 
     assert event.wait(timeout=30.0), "Pick action was not triggered after camera flip"
     action_state = result[0]

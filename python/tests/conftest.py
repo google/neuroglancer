@@ -14,7 +14,6 @@
 
 import os
 import pathlib
-import threading
 from collections.abc import Callable, Iterator
 
 import neuroglancer.static_file_server
@@ -78,25 +77,6 @@ def pytest_addoption(parser):
     )
 
 
-def _setup_webdriver(request, cls):
-    webdriver = cls(
-        headless=request.config.getoption("--headless"),
-        docker=request.config.getoption("--webdriver-docker"),
-        debug=request.config.getoption("--debug-webdriver"),
-        browser=request.config.getoption("--browser"),
-        browser_binary_path=request.config.getoption("--browser-binary-path"),
-    )
-
-    # Note: Regular atexit functions are run only after non-daemon threads are joined.
-    # However, Selenium creates a non-daemon thread for bidi websocket communication,
-    # which blocks Python from exiting.
-    #
-    # The `threading._register_atexit` function registers an early atexit callback to be
-    # invoked *before* non-daemon threads are joined.
-    threading._register_atexit(webdriver.driver.quit)
-    return webdriver
-
-
 @pytest.fixture(scope="session")
 def _webdriver_internal(request):
     if request.config.getoption("--skip-browser-tests"):
@@ -107,18 +87,16 @@ def _webdriver_internal(request):
         static_content_url = request.config.getoption("--static-content-url")
         if static_content_url is not None:
             neuroglancer.set_static_content_source(url=static_content_url)
-    webdriver = _setup_webdriver(request, neuroglancer.webdriver.Webdriver)
     if request.config.getoption("--neuroglancer-server-debug"):
         neuroglancer.server.debug = True
-    return webdriver
-
-
-@pytest.fixture(scope="session")
-def webdriver_generic(request):
-    if request.config.getoption("--skip-browser-tests"):
-        pytest.skip("--skip-browser-tests")
-    webdriver = _setup_webdriver(request, neuroglancer.webdriver.WebdriverBase)
-    return webdriver
+    with neuroglancer.webdriver.Webdriver(
+        headless=request.config.getoption("--headless"),
+        docker=request.config.getoption("--webdriver-docker"),
+        debug=request.config.getoption("--debug-webdriver"),
+        browser=request.config.getoption("--browser"),
+        browser_binary_path=request.config.getoption("--browser-binary-path"),
+    ) as webdriver:
+        yield webdriver
 
 
 # https://docs.pytest.org/en/latest/example/simple.html#making-test-result-information-available-in-fixtures
@@ -155,19 +133,14 @@ def webdriver(_webdriver_internal, request):
     # Ensure the browser has applied the empty state reset before the test
     # mutates state; otherwise EventStreamHandler may coalesce `{}` with the
     # test's initial state update, leaving prior position/dimensions behind.
-    _webdriver_internal.driver.execute_async_script(
+    _webdriver_internal.page.wait_for_function(
         """
-        const done = arguments[arguments.length - 1];
-        const check = () => {
+        () => {
           const s = window.viewer?.state?.toJSON();
-          if (s && (!s.layers || s.layers.length === 0) && !s.dimensions && !s.position) {
-            done();
-          } else {
-            setTimeout(check, 10);
-          }
-        };
-        check();
-        """
+          return s && (!s.layers || s.layers.length === 0) && !s.dimensions && !s.position;
+        }
+        """,
+        polling=10,
     )
     yield _webdriver_internal
     if request.node.rep_setup.passed and request.node.rep_call.failed:
@@ -175,8 +148,8 @@ def webdriver(_webdriver_internal, request):
         if screenshot_dir:
             # Collect screenshot
             os.makedirs(screenshot_dir, exist_ok=True)
-            _webdriver_internal.driver.save_screenshot(
-                os.path.join(screenshot_dir, request.node.nodeid + ".png")
+            _webdriver_internal.page.screenshot(
+                path=os.path.join(screenshot_dir, request.node.nodeid + ".png")
             )
 
 

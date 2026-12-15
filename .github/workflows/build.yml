@@ -163,10 +163,10 @@ jobs:
       - name: Run python tests (skip browser tests)
         run: uvx nox -s test -- --skip-browser-tests
         if: ${{ runner.os != 'Linux' }}
-      - name: Log Firefox and geckodriver versions
+      - name: Install Playwright Firefox
         run: |
-          firefox --version
-          geckodriver --version
+          uv sync --locked --no-install-workspace --no-default-groups --extra webdriver
+          uv run --no-sync playwright install --with-deps firefox
         if: ${{ runner.os == 'Linux' }}
       - name: Run python tests (include browser tests)
         run: uvx nox -s test_xvfb -- --browser firefox

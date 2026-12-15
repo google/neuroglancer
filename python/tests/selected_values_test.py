@@ -52,9 +52,8 @@ def get_selected_value(webdriver):
         s.show_panel_borders = False
         s.input_event_bindings.slice_view["click0"] = "my-action"
     webdriver.sync()
-    webdriver.action_chain().move_to_element_with_offset(
-        webdriver.root_element, 300, 300
-    ).click().perform()
+    width, height = webdriver.window_size
+    webdriver.page.mouse.click(width // 2 + 300, height // 2 + 300)
     event.wait()
     action_state = result[0]
     assert action_state is not None

@@ -38,10 +38,8 @@ import pytest
 def test_display_dimensions(
     webdriver, display_dimensions, layout, key, expected_position
 ):
-    from selenium.webdriver.common.keys import Keys
-
-    if len(key) > 0 and hasattr(Keys, key):
-        key = getattr(Keys, key)
+    if key in ("LEFT", "RIGHT", "UP", "DOWN"):
+        key = f"Arrow{key.title()}"
     a = np.zeros((10, 10, 10), dtype=np.uint8)
     with webdriver.viewer.txn() as s:
         s.dimensions = neuroglancer.CoordinateSpace(
@@ -57,8 +55,8 @@ def test_display_dimensions(
         s.layout = layout
         s.position = [5.5, 5.5, 5.5]
     webdriver.sync()
-    webdriver.action_chain().move_to_element_with_offset(
-        webdriver.root_element, 100, 100
-    ).click().send_keys(key).perform()
+    width, height = webdriver.window_size
+    webdriver.page.mouse.click(width // 2 + 100, height // 2 + 100)
+    webdriver.page.keyboard.press(key)
     webdriver.sync()
     assert np.floor(webdriver.viewer.state.position).tolist() == expected_position

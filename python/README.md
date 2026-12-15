@@ -136,23 +136,33 @@ randomly-generated 160-bit secret key.
 
 ## Test suite
 
-The test suite can be run using the `nox` command.  Some of the tests require a WebGL2-enabled web
-browser in order to test interaction with the Neuroglancer client.  Both Chrome and Firefox are
-supported, but currently due to bugs in Swiftshader, Chrome Headless does not work.  Firefox
-Headless also currently does not support WebGL at all.  On Linux, you can successfully run the tests
-headlessly on Firefox using `xvfb-run`.  On other platforms, tests can't be run headlessly.
+The test suite can be run using the `nox` command. Browser tests use Playwright
+with Chromium (`--browser chrome`) or Firefox (`--browser firefox`) and require
+WebGL2. Install the browsers for the Playwright version pinned in the lockfile:
 
 ```shell
-# For headless using Firefox on xvfb (Linux only)
-sudo apt-get install xvfb # On Debian-based systems
-uvx nox -s test_xvfb -- --browser firefox  # Run tests using Firefox in xvfb
+uv sync --locked --no-install-workspace --no-default-groups --extra webdriver
+uv run --no-sync playwright install chromium firefox
+```
 
-# For non-headless using Chrome
+On Linux, use `playwright install --with-deps firefox` to also install system
+dependencies, including Xvfb. Firefox's headless mode does not provide WebGL,
+so run it under Xvfb when a display is unavailable.
+
+```shell
+# Run Firefox under Xvfb (Linux only)
+uvx nox -s test_xvfb -- --browser firefox
+
+# Run Chromium with a visible browser window
 uvx nox -s test -- --browser chrome
 
-# For non-headless using Firefox
+# Run Firefox with a visible browser window
 uvx nox -s test -- --browser firefox
 
 # To run only tests that do not require a browser
 uvx nox -s test -- --skip-browser-tests
 ```
+
+Python scripts that use `neuroglancer.webdriver` still install the `webdriver`
+extra. Use `webdriver.page` for Playwright operations such as `page.evaluate`
+and `page.locator`, and use the webdriver as a context manager to close the browser.

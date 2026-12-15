@@ -40,18 +40,16 @@ def test_context_lost(webdriver):
         np.tile(np.array([255, 0, 0, 255], dtype=np.uint8), (10, 10, 1)),
     )
     with webdriver.wait_for_log_message("Lost WebGL context.*", timeout=3):
-        webdriver.driver.execute_script(
+        webdriver.page.evaluate(
             """
-window.webglLoseContext = viewer.gl.getExtension('WEBGL_lose_context');
-window.webglLoseContext.loseContext();
+() => {
+    window.webglLoseContext = viewer.gl.getExtension('WEBGL_lose_context');
+    window.webglLoseContext.loseContext();
+}
 """
         )
     with webdriver.wait_for_log_message("WebGL context restored.*", timeout=3):
-        webdriver.driver.execute_script(
-            """
-window.webglLoseContext.restoreContext();
-"""
-        )
+        webdriver.page.evaluate("() => window.webglLoseContext.restoreContext()")
     screenshot = webdriver.viewer.screenshot(size=[10, 10]).screenshot
     np.testing.assert_array_equal(
         screenshot.image_pixels,

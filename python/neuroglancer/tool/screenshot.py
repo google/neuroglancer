@@ -17,9 +17,10 @@
 The Neuroglancer state may be specified either by a URL or by a path to a JSON
 state file.
 
-Rendering requires a web browser.  By default, a headless chromedriver is
-started in the background.  It is also possible to use non-headless chromedriver
-or a manually-opened browser.
+Rendering requires a web browser. By default, Playwright starts headless
+Chromium. Install it with `pip install 'neuroglancer[webdriver]'` followed by
+`python -m playwright install chromium`. Use `--no-headless` to show the browser,
+or `--no-webdriver` to use a manually opened browser.
 
 There are several methods by which the screenshot image may be rendered:
 
@@ -80,6 +81,8 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import NamedTuple
 
 import numpy as np
@@ -214,7 +217,7 @@ def capture_screenshots(
     viewer: neuroglancer.Viewer,
     request_iter: Iterator[CaptureScreenshotRequest],
     refresh_browser_callback: Callable[[], None],
-    refresh_browser_timeout: int,
+    refresh_browser_timeout: float,
     num_to_prefetch: int = 1,
 ) -> None:
     prefetch_buffer = list(itertools.islice(request_iter, num_to_prefetch + 1))
@@ -288,8 +291,12 @@ def capture_screenshots(
             prefetch_buffer.append(next_request)
 
 
+ViewerSession = tuple[neuroglancer.Viewer, Callable[[], None]]
+ViewerFactory = Callable[[], contextlib.AbstractContextManager[ViewerSession]]
+
+
 def capture_screenshots_in_parallel(
-    viewers: list[tuple[neuroglancer.Viewer, Callable[[], None]]],
+    viewer_factories: list[ViewerFactory],
     request_iter: Iterator[CaptureScreenshotRequest],
     refresh_browser_timeout: float,
     num_to_prefetch: int,
@@ -301,13 +308,13 @@ def capture_screenshots_in_parallel(
             copy_of_requests = list(request_iter)
             total_requests = len(copy_of_requests)
             request_iter = iter(copy_of_requests)
-        buffer_size = max(1, total_requests // (len(viewers) * 4))
+        buffer_size = max(1, total_requests // (len(viewer_factories) * 4))
     request_iter = iter(request_iter)
-    threads = []
     buffer_lock = threading.Lock()
-    for viewer, refresh_browser_callback in viewers:
 
-        def capture_func(viewer, refresh_browser_callback):
+    def capture_func(viewer_factory: ViewerFactory):
+        # Playwright's synchronous API must stay on the creating thread.
+        with viewer_factory() as (viewer, refresh_browser_callback):
             viewer_request_iter = buffered_iterator(
                 base_iter=request_iter, lock=buffer_lock, buffer_size=buffer_size
             )
@@ -319,13 +326,9 @@ def capture_screenshots_in_parallel(
                 refresh_browser_callback=refresh_browser_callback,
             )
 
-        t = threading.Thread(
-            target=capture_func, args=(viewer, refresh_browser_callback)
-        )
-        t.start()
-        threads.append(t)
-    for t in threads:
-        t.join()
+    with ThreadPoolExecutor(max_workers=len(viewer_factories)) as executor:
+        for _ in executor.map(capture_func, viewer_factories):
+            pass
 
 
 class MultiCapturer:
@@ -474,14 +477,14 @@ class MultiCapturer:
 
     def capture(
         self,
-        viewers,
+        viewer_factories,
         state_iter,
         refresh_browser_timeout: int,
         save_depth: bool,
         total_requests: int,
     ):
         capture_screenshots_in_parallel(
-            viewers=viewers,
+            viewer_factories=viewer_factories,
             request_iter=self._get_capture_screenshot_request_iter(state_iter),
             refresh_browser_timeout=refresh_browser_timeout,
             num_to_prefetch=self.num_to_prefetch,
@@ -498,7 +501,7 @@ class MultiCapturer:
                 os.remove(self.state_file)
 
 
-def capture_image(viewers, args, state):
+def capture_image(viewer_factories, args, state):
     def config_callback(s):
         s.scale_bar_options.scale_factor = args.scale_bar_scale
 
@@ -570,7 +573,7 @@ def capture_image(viewers, args, state):
     else:
         states_per_shard = num_states
     capturer.capture(
-        viewers=viewers,
+        viewer_factories=viewer_factories,
         state_iter=state_iter,
         refresh_browser_timeout=args.refresh_browser_timeout,
         save_depth=output_shard is not None,
@@ -661,17 +664,19 @@ def define_viewer_args(ap: argparse.ArgumentParser):
         "--no-headless",
         dest="headless",
         action="store_false",
-        help="Use non-headless webdriver.",
+        help="Show the Playwright browser.",
     )
     ap.add_argument(
+        "--docker-browser",
         "--docker-chromedriver",
         action="store_true",
-        help="Run Chromedriver with options suitable for running inside docker",
+        help="Run Chromium with options suitable for running inside Docker.",
     )
     ap.add_argument(
+        "--debug-browser",
         "--debug-chromedriver",
         action="store_true",
-        help="Enable debug logging in Chromedriver",
+        help="Log Playwright browser launches.",
     )
     ap.add_argument(
         "--jobs",
@@ -730,8 +735,9 @@ def define_capture_args(ap: argparse.ArgumentParser):
     )
 
 
-@contextlib.contextmanager
-def get_viewers(args: argparse.Namespace):
+def get_viewer_factories(args: argparse.Namespace) -> list[ViewerFactory]:
+    if args.jobs < 1:
+        raise ValueError("--jobs must be at least 1")
     if args.no_webdriver:
         viewers = [neuroglancer.Viewer() for _ in range(args.jobs)]
         print("Open the following URLs to begin rendering")
@@ -741,43 +747,36 @@ def get_viewers(args: argparse.Namespace):
         def refresh_browser_callback():
             print("Browser unresponsive, consider reloading")
 
-        yield [(viewer, refresh_browser_callback) for viewer in viewers]
-    else:
+        def open_manual_browser(
+            viewer: neuroglancer.Viewer,
+        ) -> contextlib.nullcontext[ViewerSession]:
+            return contextlib.nullcontext((viewer, refresh_browser_callback))
 
-        def _make_webdriver():
-            webdriver = neuroglancer.webdriver.Webdriver(
-                headless=args.headless,
-                docker=args.docker_chromedriver,
-                debug=args.debug_chromedriver,
-                browser=args.browser,
-            )
+        return [partial(open_manual_browser, viewer) for viewer in viewers]
+
+    @contextlib.contextmanager
+    def open_browser() -> Iterator[ViewerSession]:
+        with neuroglancer.webdriver.Webdriver(
+            headless=args.headless,
+            docker=args.docker_browser,
+            debug=args.debug_browser,
+            browser=args.browser,
+        ) as webdriver:
 
             def refresh_browser_callback():
                 print("Browser unresponsive, reloading")
                 webdriver.reload_browser()
 
-            return webdriver, refresh_browser_callback
+            yield webdriver.viewer, refresh_browser_callback
 
-        webdrivers = [_make_webdriver() for _ in range(args.jobs)]
-        try:
-            yield [
-                (webdriver.viewer, refresh_browser_callback)
-                for webdriver, refresh_browser_callback in webdrivers
-            ]
-        finally:
-            for webdriver, _ in webdrivers:
-                try:
-                    webdriver.__exit__()
-                except Exception:
-                    pass
+    return [open_browser] * args.jobs
 
 
 def run(args: argparse.Namespace):
     neuroglancer.cli.handle_server_arguments(args)
     state = args.state
     apply_state_modifications(state, args)
-    with get_viewers(args) as viewers:
-        capture_image(viewers, args, state)
+    capture_image(get_viewer_factories(args), args, state)
 
 
 def main(args=None):

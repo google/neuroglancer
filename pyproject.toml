@@ -24,7 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 webdriver = [
-  "selenium>=4",
+  "playwright>=1.51",
 ]
 osteoid = [
   "osteoid>=0.6.0",
@@ -94,14 +94,13 @@ module = [
   "scipy",
   "scipy.*",
   "cloudvolume",
-  "trio",
 ]
 ignore_missing_imports = true
 
 [dependency-groups]
 dev = [
   "requests>=2.32.3",
-  "selenium>=4",
+  "playwright>=1.51",
   "tensorstore>=0.1.80",
   "pandas-stubs>=2.2.3.241126",
   "types-atomicwrites>=1.4.5.1",

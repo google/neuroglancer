@@ -50,7 +50,6 @@ def check_pick(
     offset_x: int = 0,
     offset_y: int = 0,
     annotation_id="1",
-    should_move=True,
 ) -> bool:
     event = threading.Event()
     result: list[neuroglancer.viewer_config_state.ActionState | None] = [None]
@@ -65,19 +64,19 @@ def check_pick(
         s.show_panel_borders = True
         s.input_event_bindings.slice_view["click0"] = "pick-action"
 
+    panel = webdriver.page.locator(".neuroglancer-rendered-data-panel")
     webdriver.sync()
-
-    chain = webdriver.action_chain()
-    # For a particular test, we need to cursor
-    # to stay where it is after the first action chain call
-    if should_move:
-        chain.move_to_element(webdriver.root_element)
-        if offset_x != 0 or offset_y != 0:
-            chain.move_by_offset(offset_x, offset_y)
-    else:
-        chain.move_by_offset(offset_x, offset_y)
-    chain.click()
-    chain.perform()
+    bounds = panel.bounding_box()
+    assert bounds is not None
+    mouse = webdriver.page.mouse
+    mouse.move(
+        int(bounds["x"] + bounds["width"] / 2) + offset_x,
+        int(bounds["y"] + bounds["height"] / 2) + offset_y,
+    )
+    # Let the viewer finish the frame for the new pointer position before clicking.
+    webdriver.sync()
+    mouse.down()
+    mouse.up()
 
     event.wait(timeout=2.0)
 
@@ -201,7 +200,10 @@ def test_pick_2d_oob_clear(webdriver: neuroglancer.webdriver.Webdriver) -> None:
     # The geometry below must be derived from the actual panel size.
     # Hard-coded coordinates can leave the "out of bounds"
     # point still inside a wide panel, or legitimately pickable.
-    panel_half_width = webdriver.driver.execute_script("return window.innerWidth") // 2
+    webdriver.sync()
+    bounds = webdriver.page.locator(".neuroglancer-rendered-data-panel").bounding_box()
+    assert bounds is not None
+    panel_half_width = int(bounds["width"] / 2)
     oob_point_x = panel_half_width + 200
     visible_position_x = oob_point_x - (panel_half_width - 70)
     click_offset_x = panel_half_width - 140
@@ -221,7 +223,7 @@ def test_pick_2d_oob_clear(webdriver: neuroglancer.webdriver.Webdriver) -> None:
     webdriver.sync()
 
     # When the oob point is no longer visible, we shouldn't be able to pick it anymore
-    assert check_pick(webdriver, 1, 0, annotation_id="oob", should_move=False) is False
+    assert check_pick(webdriver, click_offset_x + 1, 0, "oob") is False
 
 
 def test_pick_2d_search_order(webdriver: neuroglancer.webdriver.Webdriver) -> None:

@@ -11,25 +11,30 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Interface for controlling a browser that runs Neuroglancer."""
+"""Interface for controlling a browser that runs Neuroglancer with Playwright."""
 
 import contextlib
 import re
 import sys
-import threading
 import time
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from selenium.webdriver.common.bidi.log import ConsoleLogEntry
-else:
-    ConsoleLogEntry = None
+    from playwright.sync_api import Browser, Page
 
-LogListener = Callable[[ConsoleLogEntry], None]
+
+class BrowserLog(NamedTuple):
+    level: str
+    text: str
+
+
+LogListener = Callable[[BrowserLog], None]
 
 
 class WebdriverBase:
+    """Owns a Playwright page. Use and close it on the thread that created it."""
+
     def __init__(
         self,
         headless=True,
@@ -41,86 +46,90 @@ class WebdriverBase:
         print_logs=True,
         extra_command_line_args: Sequence[str] | None = None,
     ):
+        from playwright.sync_api import sync_playwright
+
+        if browser not in ("chrome", "firefox"):
+            raise ValueError(
+                f'unsupported browser: {browser}, must be "chrome" or "firefox"'
+            )
         self.headless = headless
         self.browser = browser
         self.window_size = window_size
-        self.headless = headless
         self.docker = docker
-        self.extra_command_line_args = (
-            list(extra_command_line_args) if extra_command_line_args else []
-        )
+        self.extra_command_line_args = list(extra_command_line_args or ())
         self.debug = debug
         self.browser_binary_path = browser_binary_path
-
-        self._closed = False
-        self._init_driver()
-
+        self._listeners: list[LogListener] = []
         if print_logs:
             self.add_log_listener(
                 lambda log: print(f"console.{log.level}: {log.text}", file=sys.stderr)
             )
 
-    def _init_chrome(self):
-        import selenium.webdriver
+        with contextlib.ExitStack() as stack:
+            self._playwright = stack.enter_context(sync_playwright())
+            self._open_browser()
+            self._cleanup = stack.pop_all()
 
-        chrome_options = selenium.webdriver.ChromeOptions()
-        chrome_options.enable_bidi = True
-        if self.headless:
-            chrome_options.add_argument("--headless=new")
-        chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
-        if self.browser_binary_path:
-            chrome_options.binary_location = self.browser_binary_path
-        if self.docker:
-            # https://www.intricatecloud.io/2019/05/running-webdriverio-tests-using-headless-chrome-inside-a-container/
-            chrome_options.add_argument("--no-sandbox")
-            chrome_options.add_argument("--disable-gpu")
-            chrome_options.add_argument("--disable-setuid-sandbox")
-            chrome_options.add_argument("--disable-dev-shm-usage")
-        chrome_options.add_argument(
-            "--window_size=%dx%d" % (self.window_size[0], self.window_size[1])
-        )
-        for arg in self.extra_command_line_args:
-            chrome_options.add_argument(arg)
-        self.driver = selenium.webdriver.Chrome(options=chrome_options)
-
-    def _init_firefox(self):
-        import selenium.webdriver
-
-        options = selenium.webdriver.FirefoxOptions()
-        if self.headless:
-            options.add_argument("--headless")
-        options.arguments.extend(self.extra_command_line_args)
-        if self.browser_binary_path:
-            options.binary_location = self.browser_binary_path
-        options.enable_bidi = True
-        self.driver = selenium.webdriver.Firefox(
-            options=options,
-        )
-
-    def _init_driver(self):
+    def _launch_browser(self) -> "Browser":
+        args = self.extra_command_line_args.copy()
+        if self.debug:
+            print(f"Launching {self.browser} with Playwright", file=sys.stderr)
         if self.browser == "chrome":
-            self._init_chrome()
-        elif self.browser == "firefox":
-            self._init_firefox()
-        else:
-            raise ValueError(
-                f'unsupported browser: {self.browser}, must be "chrome" or "firefox"'
+            if self.docker:
+                args.extend(["--disable-dev-shm-usage", "--disable-gpu"])
+            return self._playwright.chromium.launch(
+                channel=None if self.browser_binary_path else "chromium",
+                headless=self.headless,
+                executable_path=self.browser_binary_path,
+                args=args,
             )
+        return self._playwright.firefox.launch(
+            headless=self.headless,
+            executable_path=self.browser_binary_path,
+            args=args,
+        )
+
+    def _open_browser(self) -> None:
+        with contextlib.ExitStack() as stack:
+            browser = self._launch_browser()
+            stack.callback(browser.close)
+            self.page: Page = browser.new_page(
+                viewport={"width": self.window_size[0], "height": self.window_size[1]}
+            )
+            self.page.on(
+                "console", lambda msg: self._emit_log(BrowserLog(msg.type, msg.text))
+            )
+            self.page.on(
+                "pageerror",
+                lambda error: self._emit_log(BrowserLog("error", str(error))),
+            )
+            self._navigate()
+            self._browser_cleanup = stack.pop_all()
+
+    def _navigate(self):
+        pass
 
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self.driver.quit()
-        self._closed = True
+        self.close()
+
+    def close(self):
+        try:
+            self._browser_cleanup.close()
+        finally:
+            self._cleanup.close()
+
+    def _emit_log(self, log: BrowserLog):
+        for listener in tuple(self._listeners):
+            listener(log)
 
     def add_log_listener(self, listener: LogListener) -> Callable[[], None]:
-        console_id = self.driver.script.add_console_message_handler(listener)
-        error_id = self.driver.script.add_javascript_error_handler(listener)
+        self._listeners.append(listener)
 
         def unregister():
-            self.driver.script.remove_console_message_handler(console_id)
-            self.driver.script.remove_javascript_error_handler(error_id)
+            self._listeners.remove(listener)
 
         return unregister
 
@@ -134,35 +143,17 @@ class WebdriverBase:
 
     @contextlib.contextmanager
     def wait_for_log_message(self, pattern: str, timeout: float | None = None):
-        event = threading.Event()
-
-        def handle_message(msg):
-            if event.is_set():
-                return
-            if re.fullmatch(pattern, msg.text):
-                event.set()
-
-        with self.log_listener(handle_message):
+        """Wait for a matching browser console message, with timeout in seconds."""
+        with self.page.expect_console_message(
+            lambda msg: re.fullmatch(pattern, msg.text) is not None,
+            timeout=0 if timeout is None else timeout * 1000,
+        ):
             yield
-            if not event.wait(timeout):
-                raise TimeoutError
 
     def reload_browser(self):
-        """Reloads the browser (useful if it crashes/becomes unresponsive)."""
-        try:
-            self.driver.quit()
-        except Exception:
-            pass
-        self._init_driver()
-
-    @property
-    def root_element(self):
-        return self.driver.find_element("xpath", "//body")
-
-    def action_chain(self):
-        import selenium.webdriver
-
-        return selenium.webdriver.ActionChains(self.driver)
+        """Restart the browser (useful if it crashes/becomes unresponsive)."""
+        self._browser_cleanup.close()
+        self._open_browser()
 
 
 class Webdriver(WebdriverBase):
@@ -174,15 +165,13 @@ class Webdriver(WebdriverBase):
         self.viewer = viewer
         super().__init__(**kwargs)
 
-    def _init_driver(self):
-        super()._init_driver()
-        self.driver.get(self.viewer.get_viewer_url())
+    def _navigate(self):
+        self.page.goto(self.viewer.get_viewer_url())
 
     def sync(self):
         """Wait until client is ready."""
         while True:
             new_state = self.viewer.screenshot().viewer_state
-            # Ensure self.viewer.state has also been updated to the new state.
             # The state sent in the screenshot reply can be newer.
             if new_state == self.viewer.state:
                 return new_state
