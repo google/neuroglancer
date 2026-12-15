@@ -35,11 +35,12 @@ export function httpServerFixture(
       stack.defer(async () => {
         await new Promise((resolve) => server.close(resolve));
       });
+      const host = "127.0.0.1";
       const serverUrl = await new Promise<string>((resolve, reject) => {
         server.on("error", reject);
-        server.listen(0, "localhost", () => {
+        server.listen(0, host, () => {
           const port = (server.address() as AddressInfo).port;
-          resolve(`http://localhost:${port}/`);
+          resolve(`http://${host}:${port}/`);
         });
       });
       console.log(`Serving ${resolvedRootDirectory} at ${serverUrl}`);
