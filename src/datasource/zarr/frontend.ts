@@ -315,7 +315,7 @@ async function resolveOmeMultiscale(
       });
       if (metadata === undefined) {
         throw new Error(
-          `zarr v{zarrVersion} array metadata not found at ${scale.url}`,
+          `zarr v${options.zarrVersion} array metadata not found at ${scale.url}`,
         );
       }
       return metadata as ArrayMetadata;
