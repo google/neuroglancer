@@ -1,6 +1,6 @@
 /**
  * @license
- * Copyright 2025 Google Inc.
+ * Copyright 2026 Google Inc.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -36,7 +36,7 @@ function reshapeCodec(shape: unknown) {
 
 describe("reshape codec", () => {
   it("resolves an input-dims-only reshape to the reshaped image shape", () => {
-    // The canonical `[1,1,32,256,256]` -> `[32,256,256]` case from the plan.
+    // A leading-unit-dims squeeze: `[1,1,32,256,256]` -> `[32,256,256]`.
     const spec = parseChain(
       [1, 1, 32, 256, 256],
       [reshapeCodec([[2], [3], [4]]), bytesCodec],
@@ -89,11 +89,12 @@ describe("reshape codec", () => {
   });
 
   it("throws when input-dims do not align with the ravel position", () => {
-    // `[[0,1]]` claims output dim 0 spans input dims 0,1 but there is a trailing
-    // input dim 2, violating the alignment constraint.
+    // `[4, [2], 8]` resolves to `[4, 3, 8]`, which preserves the total size
+    // (96) and has a monotonic input-dims list, but places input dim 2 at output
+    // position 1: prod(output[0:1]) = 4 != prod(input[0:2]) = 32.
     expect(() =>
-      parseChain([4, 8, 3], [reshapeCodec([[0, 1]]), bytesCodec]),
-    ).toThrow();
+      parseChain([4, 8, 3], [reshapeCodec([4, [2], 8]), bytesCodec]),
+    ).toThrow(/do not align/);
   });
 
   it("expands a non-identity (transpose) encoded layout through whole-dim groups", () => {
@@ -107,9 +108,9 @@ describe("reshape codec", () => {
         bytesCodec,
       ],
     );
-    // The decoded layout must be a full-rank permutation of the input dims.
-    const p = spec.layoutInfo[0].physicalToLogicalDimension;
-    expect([...p].sort()).toEqual([0, 1, 2]);
+    // The identity regrouping passes the transpose order straight through to
+    // the decoded layout.
+    expect(spec.layoutInfo[0].physicalToLogicalDimension).toEqual([2, 0, 1]);
     // Full read of every input dimension.
     expect(spec.layoutInfo[0].readChunkShape).toEqual([4, 8, 3]);
   });
