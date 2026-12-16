@@ -18,10 +18,14 @@ import "#src/noselect.css";
 import "#src/ui/layer_bar.css";
 import svg_plus from "ikonate/icons/plus.svg?raw";
 import type { ManagedUserLayer } from "#src/layer/index.js";
-import { addNewLayer, deleteLayer, makeLayer } from "#src/layer/index.js";
+import { addNewLayer, makeLayer } from "#src/layer/index.js";
 import type { LayerGroupViewer } from "#src/layer_group_viewer.js";
 import { NavigationLinkType } from "#src/navigation_state.js";
 import type { WatchableValueInterface } from "#src/trackable_value.js";
+import {
+  confirmArchiveLayer,
+  confirmDeleteLayer,
+} from "#src/ui/confirm_dialog.js";
 import type { DropLayers } from "#src/ui/layer_drag_and_drop.js";
 import {
   registerLayerBarDragLeaveHandler,
@@ -103,8 +107,8 @@ class LayerWidget extends RefCounted {
     closeElement.addEventListener("click", (event: MouseEvent) => {
       if (this.panel.layerManager === this.panel.manager.rootLayers) {
         // The layer bar corresponds to a TopLevelLayerListSpecification.  That means there is just
-        // a single layer group, archive the layer unconditionally.
-        this.layer.setArchived(true);
+        // a single layer group, archive the layer unconditionally (after confirmation).
+        confirmArchiveLayer(this.layer);
       } else {
         // The layer bar corresponds to a LayerSubsetSpecification.  The layer is always contained
         // in the root LayerManager, as well as the LayerManager for each LayerSubsetSpecification.
@@ -113,8 +117,8 @@ class LayerWidget extends RefCounted {
           // group.
           this.panel.layerManager.removeManagedLayer(this.layer);
         } else {
-          // Layer is not contained in any other layer group.  Archive it.
-          this.layer.setArchived(true);
+          // Layer is not contained in any other layer group.  Archive it (after confirmation).
+          confirmArchiveLayer(this.layer);
         }
       }
       event.stopPropagation();
@@ -122,7 +126,7 @@ class LayerWidget extends RefCounted {
     const deleteElement = makeDeleteButton();
     deleteElement.title = "Delete this layer";
     deleteElement.addEventListener("click", (event: MouseEvent) => {
-      deleteLayer(this.layer);
+      confirmDeleteLayer(this.layer);
       event.stopPropagation();
     });
 
