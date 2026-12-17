@@ -24,6 +24,7 @@ import { throttle } from "lodash-es";
 import {
   AnnotationDisplayState,
   AnnotationLayerState,
+  getMousePositionInAnnotationCoordinates,
 } from "#src/annotation/annotation_layer_state.js";
 import { MultiscaleAnnotationSource } from "#src/annotation/frontend_source.js";
 import type {
@@ -60,7 +61,6 @@ import {
 import type { MouseSelectionState, UserLayer } from "#src/layer/index.js";
 import type { LoadedDataSubsource } from "#src/layer/layer_data_source.js";
 import type { ChunkTransformParameters } from "#src/render_coordinate_transform.js";
-import { getChunkPositionFromCombinedGlobalLocalPositions } from "#src/render_coordinate_transform.js";
 import {
   RenderScaleHistogram,
   trackableRenderScaleTarget,
@@ -1222,29 +1222,6 @@ export class PlacePointTool extends PlaceAnnotationTool {
   }
 }
 
-function getMousePositionInAnnotationCoordinates(
-  mouseState: MouseSelectionState,
-  annotationLayer: AnnotationLayerState,
-): Float32Array | undefined {
-  const chunkTransform = annotationLayer.chunkTransform.value;
-  if (chunkTransform.error !== undefined) return undefined;
-  const chunkPosition = new Float32Array(
-    chunkTransform.modelTransform.unpaddedRank,
-  );
-  if (
-    !getChunkPositionFromCombinedGlobalLocalPositions(
-      chunkPosition,
-      mouseState.unsnappedPosition,
-      annotationLayer.localPosition.value,
-      chunkTransform.layerRank,
-      chunkTransform.combinedGlobalLocalToChunkTransform,
-    )
-  ) {
-    return undefined;
-  }
-  return chunkPosition;
-}
-
 abstract class MultiStepAnnotationTool extends PlaceAnnotationTool {
   inProgressAnnotation: WatchableValue<
     | {
@@ -1344,7 +1321,8 @@ abstract class MultiStepAnnotationTool extends PlaceAnnotationTool {
     this.inProgressAnnotation.value = undefined;
   }
 
-  abstract undo(): void;
+  // Returns false when no annotation is being drawn.
+  abstract undo(): boolean;
 }
 
 abstract class TwoStepAnnotationTool extends PlaceAnnotationTool {
@@ -1695,7 +1673,9 @@ class PlacePolylineTool extends MultiStepAnnotationTool {
   }
 
   undo() {
+    if (this.inProgressAnnotation.value === undefined) return false;
     this.removeLastPointFromAnnotation();
+    return true;
   }
 }
 
