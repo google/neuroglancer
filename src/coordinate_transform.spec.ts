@@ -381,6 +381,37 @@ describe("homogeneousTransformSubmatrix", () => {
 });
 
 describe("WatchableCoordinateSpaceTransform.spec", () => {
+  it("round-trips singleton input dimensions that collide with default source names", () => {
+    const defaultTransform = makeIdentityTransform(
+      makeCoordinateSpace({
+        names: ["x", "y"],
+        units: ["", ""],
+        scales: Float64Array.of(1, 1),
+      }),
+    );
+    const transform = new WatchableCoordinateSpaceTransform(defaultTransform);
+    transform.restoreState({
+      sourceRank: 1,
+      inputDimensions: { x: [1, ""], y: [3, ""], singleton2: [5, ""] },
+      outputDimensions: { x: [1, ""], t: [1, ""], u: [1, ""] },
+    });
+
+    const { inputSpace, outputSpace } = transform.value;
+    expect(inputSpace.names.slice(0, 2)).toEqual(["x", "y"]);
+    expect(inputSpace.names[3]).toBe("singleton2");
+    expect(new Set(inputSpace.names).size).toBe(4);
+    expect(outputSpace.names).toEqual(["x", "y", "t", "u"]);
+
+    const restored = new WatchableCoordinateSpaceTransform(defaultTransform);
+    restored.restoreState(JSON.parse(JSON.stringify(transform.toJSON())));
+    expect(restored.value.inputSpace.names).toEqual(inputSpace.names);
+    expect(restored.value.inputSpace.scales).toEqual(
+      Float64Array.of(1, 1, 3, 5),
+    );
+    expect(restored.value.outputSpace.names).toEqual(outputSpace.names);
+    expect(restored.value.transform).toEqual(transform.value.transform);
+  });
+
   it("preserves coordinate arrays from input space with outputDimensions", () => {
     const inputSpace = makeCoordinateSpace({
       names: ["a", "b"],
