@@ -1870,6 +1870,10 @@ const selectionInNanometers = (
 };
 
 class GrapheneGraphServerInterface {
+  lastOperation = new WatchableValue<
+    { id: bigint; roots: bigint[] } | undefined
+  >(undefined);
+
   constructor(private httpSource: HttpSource) {}
 
   async getRoot(segment: bigint, timestamp = "") {
@@ -1905,7 +1909,12 @@ class GrapheneGraphServerInterface {
     try {
       const response = await promise;
       const jsonResp = await response.json();
-      return parseUint64(jsonResp.new_root_ids[0]);
+      const root = parseUint64(jsonResp.new_root_ids[0]);
+      this.lastOperation.value = {
+        id: parseUint64(jsonResp.operation_id),
+        roots: [root],
+      };
+      return root;
     } catch (e) {
       if (e instanceof HttpError) {
         const msg = await parseGrapheneError(e);
@@ -1936,6 +1945,12 @@ class GrapheneGraphServerInterface {
     for (let i = 0; i < final.length; ++i) {
       final[i] = parseUint64(jsonResp.new_root_ids[i]);
     }
+    if (final.length !== 0) {
+      this.lastOperation.value = {
+        id: parseUint64(jsonResp.operation_id),
+        roots: final,
+      };
+    }
     return final;
   }
 
@@ -1961,6 +1976,29 @@ class GrapheneGraphServerInterface {
       }
     }
     return res;
+  }
+
+  async getLatestRoots(segments: bigint[]): Promise<bigint[]> {
+    const { fetchOkImpl, baseUrl } = this.httpSource;
+    const jsonResp = await withErrorMessageHTTP(
+      fetchOkImpl(
+        `${baseUrl}/lineage_graph_multiple?int64_as_str=1&timestamp_past=${Date.now() / 1000}`,
+        {
+          method: "POST",
+          body: JSON.stringify({ root_ids: segments.map(String) }),
+        },
+      ).then((response) => response.json()),
+      {
+        initialMessage: "Refreshing segments...",
+        errorPrefix: "Could not refresh segments: ",
+      },
+    );
+    const oldRoots = new Set(
+      parseArray(jsonResp.links, (link) => parseUint64(link.source)),
+    );
+    return parseArray(jsonResp.nodes, (node) => parseUint64(node.id)).filter(
+      (root) => !oldRoots.has(root),
+    );
   }
 
   async findPath(
@@ -2010,6 +2048,26 @@ class GrapheneGraphServerInterface {
       centroids,
       l2_path,
     };
+  }
+
+  async undoOperation(operationId: bigint): Promise<bigint[]> {
+    const { fetchOkImpl, baseUrl } = this.httpSource;
+    const jsonResp = await withErrorMessageHTTP(
+      fetchOkImpl(`${baseUrl}/undo?int64_as_str=1`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation_id: operationId.toString() }),
+      }).then((response) => response.json()),
+      {
+        initialMessage: "Undoing operation...",
+        errorPrefix: "Undo failed: ",
+      },
+    );
+    const roots = parseArray(jsonResp.new_root_ids, parseUint64);
+    if (roots.length === 0) {
+      throw new Error("Undo made no changes. Refreshing segment IDs...");
+    }
+    return roots;
   }
 }
 
@@ -2146,6 +2204,37 @@ class GrapheneGraphSource extends SegmentationGraphSource {
     return centroidsTransformed;
   }
 
+  async undoOperation() {
+    const { lastOperation } = this.graphServer;
+    const operation = lastOperation.value;
+    if (operation === undefined) return;
+    lastOperation.value = undefined;
+    let roots: bigint[];
+    try {
+      roots = await this.graphServer.undoOperation(operation.id);
+    } catch (error) {
+      console.error("Undo failed:", error);
+      StatusMessage.showTemporaryMessage(error.message, 7000);
+      roots = await this.graphServer.getLatestRoots(operation.roots);
+    }
+    if (roots.length === 0) {
+      throw new Error("Could not find current segments to refresh after undo.");
+    }
+    const oldValues = new Uint64Set();
+    oldValues.add(operation.roots);
+    const newValues = new Uint64Set();
+    newValues.add(roots);
+    this.state.replaceSegments(oldValues, newValues);
+    for (const connection of this.connections) {
+      const { selectedSegments, visibleSegments } = connection.segmentsState;
+      selectedSegments.delete(operation.roots);
+      connection.meshAddNewSegments(roots);
+      connection.getMeshSource()?.invalidateCache();
+      selectedSegments.add(roots);
+      visibleSegments.add(roots);
+    }
+  }
+
   tabContents(
     layer: SegmentationUserLayer,
     context: DependentViewContext,
@@ -2176,6 +2265,14 @@ class GrapheneGraphSource extends SegmentationGraphSource {
         title: "Find Path",
       }),
     );
+    toolbox.appendChild(
+      makeToolButton(context, layer.toolBinder, {
+        toolJson: GRAPHENE_UNDO_TOOL_ID,
+        label: "Undo",
+        title: "Undo the most recent split or merge",
+      }),
+    );
+
     parent.appendChild(toolbox);
     parent.appendChild(
       context.registerDisposer(
@@ -2373,6 +2470,7 @@ class SliceViewPanelChunkedGraphLayer extends SliceViewPanelRenderLayer {
 const GRAPHENE_MULTICUT_SEGMENTS_TOOL_ID = "grapheneMulticutSegments";
 const GRAPHENE_MERGE_SEGMENTS_TOOL_ID = "grapheneMergeSegments";
 const GRAPHENE_FIND_PATH_TOOL_ID = "grapheneFindPath";
+const GRAPHENE_UNDO_TOOL_ID = "grapheneUndo";
 
 class MulticutAnnotationLayerView extends AnnotationLayerView {
   declare private _annotationStates: MergedAnnotationStates;
@@ -2580,7 +2678,6 @@ class MulticutSegmentsTool extends LayerTool<SegmentationUserLayer> {
       displayState.useTempSegmentStatedColors2d.value = false;
       displayState.tempSegmentStatedColors2d.value.clear(); // TODO, should only clear those that are in temp sets
       displayState.tempSegmentDefaultColor2d.value = undefined;
-      displayState.tempNotSelectedAlpha2d.value = undefined;
       displayState.highlightColor.value = undefined;
     };
     const updateMulticutDisplay = () => {
@@ -2615,8 +2712,6 @@ class MulticutSegmentsTool extends LayerTool<SegmentationUserLayer> {
       }
       // set colors
       displayState.tempSegmentDefaultColor2d.value = MULTICUT_OFF_COLOR;
-      // Use the preview color's alpha even when the user's Off opacity is zero.
-      displayState.tempNotSelectedAlpha2d.value = 1;
       displayState.tempSegmentStatedColors2d.value.set(
         focusSegment,
         TRANSPARENT_COLOR_PACKED,
@@ -3093,6 +3188,43 @@ class FindPathTool extends LayerTool<SegmentationUserLayer> {
   }
 }
 
+class UndoTool extends LayerTool<SegmentationUserLayer> {
+  activate(activation: ToolActivation<this>) {
+    const {
+      graphConnection: { value: graphConnection },
+    } = this.layer;
+    if (!(graphConnection instanceof GraphConnection)) return;
+    const { graph } = graphConnection;
+    const { lastOperation } = graph.graphServer;
+    const { body, header } =
+      makeToolActivationStatusMessageWithHeader(activation);
+    header.textContent = "Undo edit";
+    body.classList.add("graphene-tool-status");
+    body.appendChild(
+      makeIcon({
+        text: "Undo",
+        title: "Undo the most recent split or merge",
+        onClick: () => {
+          if (lastOperation.value === undefined) {
+            StatusMessage.showTemporaryMessage("There is no edit to undo.");
+          }
+          graph.undoOperation().catch((error) => {
+            StatusMessage.showTemporaryMessage(error.message);
+          });
+        },
+      }),
+    );
+  }
+
+  toJSON() {
+    return GRAPHENE_UNDO_TOOL_ID;
+  }
+
+  get description() {
+    return "undo most recent edit";
+  }
+}
+
 registerTool(
   SegmentationUserLayer,
   GRAPHENE_MULTICUT_SEGMENTS_TOOL_ID,
@@ -3111,6 +3243,10 @@ registerTool(
 
 registerTool(SegmentationUserLayer, GRAPHENE_FIND_PATH_TOOL_ID, (layer) => {
   return new FindPathTool(layer, true);
+});
+
+registerTool(SegmentationUserLayer, GRAPHENE_UNDO_TOOL_ID, (layer) => {
+  return new UndoTool(layer, true);
 });
 
 const ANNOTATE_MERGE_LINE_TOOL_ID = "annotateMergeLine";
