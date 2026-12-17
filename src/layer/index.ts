@@ -611,10 +611,10 @@ export class UserLayer extends RefCounted {
     for (const layer of renderLayers) {
       result = layer.getValueAt(position);
       if (result != null) {
-        break;
+        return this.transformPickedValue(result);
       }
     }
-    return this.transformPickedValue(result);
+    return this.transformPickedValue(undefined);
   }
 
   transformPickedValue(value: any) {
