@@ -192,9 +192,9 @@ export async function applyChunkEdits(
       // transient (network, server, cancellation, codec OOM, wrapped kvstore
       // errors) and must fail the edit: repairing on a false positive would
       // durably overwrite valid data (fail-closed).
-      if (
-        !(e instanceof Error && /Raw-format chunk is \d+ bytes/.test(e.message))
-      ) {
+      if (!(
+        e instanceof Error && /Raw-format chunk is \d+ bytes/.test(e.message)
+      )) {
         throw e;
       }
       // The stored object itself is corrupt: treat the chunk as absent so

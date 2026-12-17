@@ -1188,9 +1188,9 @@ function encodeControls(controls: Controls | undefined) {
   );
 }
 
-export class WatchableShaderUiControls
-  implements WatchableValueInterface<Controls | undefined>
-{
+export class WatchableShaderUiControls implements WatchableValueInterface<
+  Controls | undefined
+> {
   changed = new NullarySignal();
   controls: Controls | undefined = undefined;
   get value() {

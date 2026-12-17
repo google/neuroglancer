@@ -39,7 +39,7 @@ member whose value is a JSON object with the following members:
 - `"@type"`: Must be `"neuroglancer_uint64_sharded_v1"`.
 - `"preshift_bits"`: Specifies the number of low-order bits of the chunk ID that do not contribute
   to the hashed chunk ID. The hashed chunk ID is computed as `hash(chunk_id >>
-preshift_bits)`.
+  preshift_bits)`.
 - `"hash"`: Specifies the hash function used to map chunk IDs to shards. Must be one of:
   - `"identity"`: The identity function.
   - `"murmurhash3_x86_128"`: The MurmurHash3_x86_128 hash function applied to the shifted chunk ID

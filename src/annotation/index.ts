@@ -95,8 +95,7 @@ export interface AnnotationPropertySpecBase {
   description: string | undefined;
 }
 
-export interface AnnotationColorPropertySpec
-  extends AnnotationPropertySpecBase {
+export interface AnnotationColorPropertySpec extends AnnotationPropertySpecBase {
   type: "rgb" | "rgba";
   default: number;
 }
@@ -106,8 +105,7 @@ export interface AnnotationBoolPropertySpec extends AnnotationPropertySpecBase {
   default: number;
 }
 
-export interface AnnotationNumericPropertySpec
-  extends AnnotationPropertySpecBase {
+export interface AnnotationNumericPropertySpec extends AnnotationPropertySpecBase {
   type: "float32" | "uint32" | "int32" | "uint16" | "int16" | "uint8" | "int8";
   default: number;
   enumValues?: number[];

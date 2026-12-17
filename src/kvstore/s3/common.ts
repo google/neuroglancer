@@ -51,8 +51,7 @@ function validateObjectKey(key: string) {
 
 export class S3KvStoreBase<
   SharedKvStoreContext extends SharedKvStoreContextBase,
-> implements KvStore
-{
+> implements KvStore {
   constructor(
     public sharedKvStoreContext: SharedKvStoreContext,
     public baseUrl: string,

@@ -438,7 +438,7 @@ async function readEntries(
 
     // 46+n - Extra field
     const extraFields = [];
-    for (let i = 0; i < extraFieldLength - 3; ) {
+    for (let i = 0; i < extraFieldLength - 3;) {
       const headerId = dv.getUint16(
         readEntryCursor + i + 0,
         /*littleEndian=*/ true,

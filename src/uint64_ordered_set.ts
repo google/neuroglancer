@@ -17,9 +17,7 @@
 import type { WatchableValueInterface } from "#src/trackable_value.js";
 import { Signal } from "#src/util/signal.js";
 
-export class Uint64OrderedSet
-  implements WatchableValueInterface<Uint64OrderedSet>
-{
+export class Uint64OrderedSet implements WatchableValueInterface<Uint64OrderedSet> {
   changed = new Signal<(x: bigint | bigint[] | null, add: boolean) => void>();
   private data = new Set<bigint>();
 

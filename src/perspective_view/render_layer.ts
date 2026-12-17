@@ -29,8 +29,7 @@ export type PerspectiveViewReadyRenderContext =
   ThreeDimensionalReadyRenderContext;
 
 export interface PerspectiveViewRenderContext
-  extends PerspectiveViewReadyRenderContext,
-    ThreeDimensionalRenderContext {
+  extends PerspectiveViewReadyRenderContext, ThreeDimensionalRenderContext {
   lightDirection: vec3;
   ambientLighting: number;
   directionalLighting: number;

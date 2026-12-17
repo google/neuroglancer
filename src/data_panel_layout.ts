@@ -86,8 +86,7 @@ export class InputEventBindings {
 }
 
 export interface ViewerUIState
-  extends SliceViewViewerState,
-    VisibilityPrioritySpecification {
+  extends SliceViewViewerState, VisibilityPrioritySpecification {
   display: DisplayContext;
   mouseState: MouseSelectionState;
   perspectiveNavigationState: NavigationState;

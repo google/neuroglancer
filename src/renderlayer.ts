@@ -119,8 +119,7 @@ export interface ThreeDimensionalReadyRenderContext {
   projectionParameters: ProjectionParameters;
 }
 
-export interface ThreeDimensionalRenderContext
-  extends ThreeDimensionalReadyRenderContext {
+export interface ThreeDimensionalRenderContext extends ThreeDimensionalReadyRenderContext {
   pickIDs: PickIDManager;
   wireFrame: boolean;
   bindFramebuffer: () => void;
@@ -179,8 +178,8 @@ export function update3dRenderLayerAttachment(
 }
 
 export class DerivedProjectionParameters<
-    Parameters extends ProjectionParameters = ProjectionParameters,
-  >
+  Parameters extends ProjectionParameters = ProjectionParameters,
+>
   extends RefCounted
   implements WatchableValueChangeInterface<Parameters>
 {

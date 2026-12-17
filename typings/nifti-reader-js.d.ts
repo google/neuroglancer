@@ -257,7 +257,7 @@ declare module "nifti-reader-js" {
     /**
      * Returns the qform matrix.
      */
-    getQformMat: any /*missing*/;
+    getQformMat: any; /*missing*/
 
     /**
      * Converts qform to an affine.  (See

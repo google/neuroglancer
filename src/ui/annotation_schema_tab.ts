@@ -831,8 +831,8 @@ class AnnotationUIProperty extends RefCounted {
           oldProperty.identifier,
         ) as AnnotationNumericPropertySpec;
         this.updateProperty(existingProperty, {
-          enumLabels: existingProperty.enumLabels!.map(
-            (l: string, i: number) => (i === enumIndex ? newLabel : l),
+          enumLabels: existingProperty.enumLabels!.map((l: string, i: number) =>
+            i === enumIndex ? newLabel : l,
           ),
         });
       });

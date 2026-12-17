@@ -80,8 +80,8 @@ registerRPC(RENDERED_VIEW_REMOVE_LAYER_RPC_ID, function (x) {
 
 @registerSharedObject(PROJECTION_PARAMETERS_RPC_ID)
 export class SharedProjectionParametersBackend<
-    T extends ProjectionParameters = ProjectionParameters,
-  >
+  T extends ProjectionParameters = ProjectionParameters,
+>
   extends SharedObjectCounterpart
   implements WatchableValueChangeInterface<T>
 {

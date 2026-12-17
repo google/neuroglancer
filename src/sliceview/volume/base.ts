@@ -64,8 +64,7 @@ export interface VolumeSourceOptions extends SliceViewSourceOptions {
 /**
  * Specifies constructor parameters for VolumeChunkSpecification.
  */
-export interface VolumeChunkSpecificationBaseOptions
-  extends SliceViewChunkSpecificationBaseOptions {
+export interface VolumeChunkSpecificationBaseOptions extends SliceViewChunkSpecificationBaseOptions {
   /**
    * Specifies offset for use by backend.ts:GenericVolumeChunkSource.computeChunkBounds in
    * calculating chunk voxel coordinates.  The calculated chunk coordinates will be equal to the
@@ -85,7 +84,8 @@ export interface VolumeChunkSpecificationBaseOptions
 }
 
 export interface VolumeChunkSpecificationOptions
-  extends VolumeChunkSpecificationBaseOptions,
+  extends
+    VolumeChunkSpecificationBaseOptions,
     SliceViewChunkSpecificationOptions<Uint32Array> {}
 
 export interface VolumeChunkSpecificationVolumeSourceOptions {
@@ -121,13 +121,13 @@ export interface VolumeChunkSpecificationDefaultCompressionOptions {
  * Specifies parameters for `makeDefaultVolumeChunkSpecifications`.
  */
 export interface VolumeChunkSpecificationGetDefaultsOptions
-  extends VolumeChunkSpecificationBaseOptions,
+  extends
+    VolumeChunkSpecificationBaseOptions,
     VolumeChunkSpecificationDefaultCompressionOptions,
     ChunkLayoutOptions,
     VolumeChunkSpecificationVolumeSourceOptions {}
 
-export interface VolumeChunkSpecification
-  extends SliceViewChunkSpecification<Uint32Array> {
+export interface VolumeChunkSpecification extends SliceViewChunkSpecification<Uint32Array> {
   baseVoxelOffset: Float32Array;
   dataType: DataType;
   compressedSegmentationBlockSize: vec3 | undefined;

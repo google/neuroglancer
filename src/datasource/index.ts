@@ -270,8 +270,7 @@ export interface KvStoreBasedDataSourceProvider {
   ) => Promise<CompletionResult>;
 }
 
-export interface GetKvStoreBasedDataSourceOptions
-  extends Partial<ProgressOptions> {
+export interface GetKvStoreBasedDataSourceOptions extends Partial<ProgressOptions> {
   registry: DataSourceRegistry;
   kvStoreUrl: string;
   url: UrlWithParsedScheme;
@@ -624,9 +623,7 @@ export class DataSourceRegistry extends RefCounted {
   }
 }
 
-export class KvStoreBasedDataSourceLegacyUrlAdapter
-  implements DataSourceProvider
-{
+export class KvStoreBasedDataSourceLegacyUrlAdapter implements DataSourceProvider {
   constructor(
     public base: KvStoreBasedDataSourceProvider,
     public scheme = base.scheme,

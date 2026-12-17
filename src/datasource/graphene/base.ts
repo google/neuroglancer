@@ -90,8 +90,7 @@ export const CHUNKED_GRAPH_RENDER_LAYER_UPDATE_SOURCES_RPC_ID =
   "ChunkedGraphLayer:updateSources";
 export const RENDER_RATIO_LIMIT = 5.0;
 
-export interface ChunkedGraphChunkSpecificationBaseOptions
-  extends SliceViewChunkSpecificationBaseOptions {
+export interface ChunkedGraphChunkSpecificationBaseOptions extends SliceViewChunkSpecificationBaseOptions {
   /**
    * Specifies offset for use by backend.ts:GenericVolumeChunkSource.computeChunkBounds in
    * calculating chunk voxel coordinates.  The calculated chunk coordinates will be equal to the
@@ -104,21 +103,20 @@ export interface ChunkedGraphChunkSpecificationBaseOptions
 }
 
 export interface ChunkedGraphChunkSpecificationOptions
-  extends ChunkedGraphChunkSpecificationBaseOptions,
+  extends
+    ChunkedGraphChunkSpecificationBaseOptions,
     SliceViewChunkSpecificationOptions<Uint32Array> {}
 
 /**
  * Specifies parameters for ChunkedGraphChunkSpecification.getDefaults.
  */
 export interface ChunkedGraphChunkSpecificationGetDefaultsOptions
-  extends ChunkedGraphChunkSpecificationBaseOptions,
-    ChunkLayoutOptions {}
+  extends ChunkedGraphChunkSpecificationBaseOptions, ChunkLayoutOptions {}
 
 /**
  * Specifies a chunk layout and voxel size.
  */
-export interface ChunkedGraphChunkSpecification
-  extends SliceViewChunkSpecification<Uint32Array> {
+export interface ChunkedGraphChunkSpecification extends SliceViewChunkSpecification<Uint32Array> {
   baseVoxelOffset: Float32Array;
   dataType: DataType;
 }

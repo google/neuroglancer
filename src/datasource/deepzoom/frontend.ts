@@ -180,26 +180,24 @@ interface LevelInfo {
           volumeType: this.volumeType,
           chunkDataSizes,
           volumeSourceOptions,
-        }).map(
-          (spec): SliceViewSingleResolutionSource<VolumeChunkSource> => ({
-            chunkSource: this.chunkManager.getChunkSource(
-              DeepzoomImageTileSource,
-              {
-                sharedKvStoreContext: this.sharedKvStoreContext,
-                spec,
-                parameters: {
-                  url: `${this.url}/${array.length - 1 - index}/`,
-                  encoding: this.info.encoding,
-                  format: this.info.format,
-                  overlap: this.info.overlap,
-                  tilesize: this.info.tilesize,
-                },
+        }).map((spec): SliceViewSingleResolutionSource<VolumeChunkSource> => ({
+          chunkSource: this.chunkManager.getChunkSource(
+            DeepzoomImageTileSource,
+            {
+              sharedKvStoreContext: this.sharedKvStoreContext,
+              spec,
+              parameters: {
+                url: `${this.url}/${array.length - 1 - index}/`,
+                encoding: this.info.encoding,
+                format: this.info.format,
+                overlap: this.info.overlap,
+                tilesize: this.info.tilesize,
               },
-            ),
-            chunkToMultiscaleTransform,
-            upperClipBound,
-          }),
-        );
+            },
+          ),
+          chunkToMultiscaleTransform,
+          upperClipBound,
+        }));
       }),
     );
   }

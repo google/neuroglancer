@@ -150,7 +150,7 @@ function list(metadata: ZipMetadata, prefix: string) {
   const listEntries: ListEntry[] = [];
   const directories: string[] = [];
 
-  for (let index = startIndex; index < endIndex; ) {
+  for (let index = startIndex; index < endIndex;) {
     const entry = entries[index];
     const i = entry.fileName.indexOf("/", prefix.length);
     if (i === -1) {
@@ -172,9 +172,9 @@ function list(metadata: ZipMetadata, prefix: string) {
   return { entries: listEntries, directories };
 }
 
-export class ZipKvStore<BaseFileHandle extends FileHandle = FileHandle>
-  implements KvStore
-{
+export class ZipKvStore<
+  BaseFileHandle extends FileHandle = FileHandle,
+> implements KvStore {
   constructor(
     public chunkManager: ChunkManager,
     public base: BaseFileHandle,

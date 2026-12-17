@@ -203,7 +203,7 @@ export class SliceViewBackend extends SliceViewIntermediateBase {
           const { curPositionInChunks } = tsource;
           for (const visibleChunk of curVisibleChunks) {
             curPositionInChunks.set(visibleChunk.chunkGridPosition);
-            for (let j = 0, length = prefetchOffsets.length; j < length; ) {
+            for (let j = 0, length = prefetchOffsets.length; j < length;) {
               const chunkDim = prefetchOffsets[j];
               const minChunk = prefetchOffsets[j + 2];
               const maxChunk = prefetchOffsets[j + 3];
@@ -381,9 +381,9 @@ export interface SliceViewChunkSourceBackend<
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class SliceViewChunkSourceBackend<
-    Spec extends SliceViewChunkSpecification = SliceViewChunkSpecification,
-    ChunkType extends SliceViewChunk = SliceViewChunk,
-  >
+  Spec extends SliceViewChunkSpecification = SliceViewChunkSpecification,
+  ChunkType extends SliceViewChunk = SliceViewChunk,
+>
   extends ChunkSource
   implements SliceViewChunkSourceInterface
 {

@@ -82,17 +82,8 @@ export default tseslint.config(
       "import/no-unresolved": "error",
       "import/no-extraneous-dependencies": "error",
 
-      "import/order": [
-        "error",
-        {
-          groups: ["builtin", "external", "internal"],
-
-          alphabetize: {
-            order: "asc",
-            orderImportKind: "asc",
-          },
-        },
-      ],
+      // Import order is handled by oxfmt's sortImports.
+      "import/order": "off",
 
       // Neuroglancer uses `varname;` to suppress unused parameter warnings.
       "@typescript-eslint/no-unused-expressions": "off",

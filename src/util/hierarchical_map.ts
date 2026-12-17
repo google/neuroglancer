@@ -45,12 +45,9 @@ export interface HierarchicalMapInterface<Key, Value> {
 export class HierarchicalMap<
   Key,
   Value,
-  Parent extends HierarchicalMapInterface<
-    Key,
-    Value
-  > = HierarchicalMapInterface<Key, Value>,
-> implements HierarchicalMapInterface<Key, Value>
-{
+  Parent extends HierarchicalMapInterface<Key, Value> =
+    HierarchicalMapInterface<Key, Value>,
+> implements HierarchicalMapInterface<Key, Value> {
   parents = new Array<Parent>();
   private parentPriorities = new Array<number>();
   bindings = new Map<Key, Value>();

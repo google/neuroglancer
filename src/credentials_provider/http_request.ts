@@ -35,7 +35,7 @@ export async function fetchOkWithCredentials<Credentials>(
   errorHandler: (httpError: HttpError, credentials: Credentials) => "refresh",
 ): Promise<Response> {
   let credentials: CredentialsWithGeneration<Credentials> | undefined;
-  for (let credentialsAttempt = 0; ; ) {
+  for (let credentialsAttempt = 0; ;) {
     init.signal?.throwIfAborted();
     if (credentialsAttempt > 1) {
       // Don't delay on the first attempt, and also don't delay on the second attempt, since if the

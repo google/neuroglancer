@@ -7,9 +7,7 @@ Object.defineProperty(globalThis, "crypto", {
   value: webcrypto,
 });
 
-for (const name of [
-  /*"DOMParser", "XPathResult", "navigator"*/
-] as const) {
+for (const name of [/*"DOMParser", "XPathResult", "navigator"*/] as const) {
   Object.defineProperty(globalThis, name, {
     value: jsdom.window[name],
   });

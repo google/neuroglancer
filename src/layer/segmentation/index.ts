@@ -441,10 +441,10 @@ export class SegmentationUserLayerColorGroupState
 }
 
 class LinkedSegmentationGroupState<
-    State extends
-      | SegmentationUserLayerGroupState
-      | SegmentationUserLayerColorGroupState,
-  >
+  State extends
+    | SegmentationUserLayerGroupState
+    | SegmentationUserLayerColorGroupState,
+>
   extends RefCounted
   implements WatchableValueInterface<State>
 {
@@ -776,7 +776,7 @@ vColor = segmentColorUserShader(uint64_t(aID));
         );
         const baseSegmentColoring = this.baseSegmentColoring.value;
         const data = new Uint8Array(4 * maxBatchSize);
-        for (let batchStart = 0; batchStart < numIds; ) {
+        for (let batchStart = 0; batchStart < numIds;) {
           const batchSize = Math.min(maxBatchSize, numIds - batchStart);
           for (let i = 0; i < batchSize; ++i) {
             const inputId = ids[batchStart + i];
@@ -1645,9 +1645,9 @@ export class SegmentationUserLayer extends Base {
 
   moveToSegment(id: bigint) {
     for (const layer of this.renderLayers) {
-      if (
-        !(layer instanceof MultiscaleMeshLayer || layer instanceof MeshLayer)
-      ) {
+      if (!(
+        layer instanceof MultiscaleMeshLayer || layer instanceof MeshLayer
+      )) {
         continue;
       }
       const transform = layer.displayState.transform.value;

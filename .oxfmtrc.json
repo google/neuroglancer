@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 80,
+  "sortPackageJson": false,
+  "associations": [
+    {
+      "files": ["**/tsconfig.json", ".oxlintrc.json"],
+      "language": "jsonc"
+    },
+    {
+      "files": ["**/.parcelrc"],
+      "language": "json5"
+    }
+  ],
+  "ignorePatterns": [
+    "/templates/",
+    "/python/",
+    "/src/third_party/jpgjs/jpg.js",
+    "/testdata/",
+    "zarr.json",
+    ".parcel-cache",
+    "dist",
+    "/lib",
+    "/.ruff_cache",
+    "package.json",
+    "package-lock.json",
+    ".venv",
+    "pnpm-lock.yaml",
+    "*.toml"
+  ],
+  "sortImports": {
+    "groups": ["builtin", "external", "internal"],
+    "internalPattern": ["#"],
+    "newlinesBetween": false,
+    "partitionByNewline": true
+  }
+}
