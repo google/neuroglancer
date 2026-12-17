@@ -228,6 +228,15 @@ If you use the same :kbd:`Alt` +
 the annotation list, you can reorder the annotations in the list.
 
 
+Choosing annotation list columns
+--------------------------------
+
+In the :guilabel:`Filter` section of the :guilabel:`Annotations` tab, use the
+checkbox next to a property, geometry type, or coordinate to show or hide
+its list column. You can change column visibility without opening the
+property's filter controls. Annotation descriptions are always shown when
+present.
+
 .. _reordering-annotations:
 
 Reordering annotations in the list
