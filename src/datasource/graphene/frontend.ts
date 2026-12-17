@@ -3205,7 +3205,7 @@ class UndoTool extends LayerTool<SegmentationUserLayer> {
         title: "Undo the most recent split or merge",
         onClick: () => {
           if (lastOperation.value === undefined) {
-            StatusMessage.showTemporaryMessage("There is no edit to undo.")
+            StatusMessage.showTemporaryMessage("There is no edit to undo.");
           }
           graph.undoOperation().catch((error) => {
             StatusMessage.showTemporaryMessage(error.message);
@@ -3255,4 +3255,3 @@ registerLegacyTool(
   (layer, options) =>
     new MergeSegmentsPlaceLineTool(<SegmentationUserLayer>layer, options),
 );
-
