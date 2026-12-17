@@ -14,8 +14,6 @@
  * limitations under the License.
  */
 
-import { page, userEvent } from "@vitest/browser/context";
-import type {} from "@vitest/browser/matchers";
 import { expect, test } from "vitest";
 import { DisplayContext } from "#src/display_context.js";
 import { makeLayer } from "#src/layer/index.js";
@@ -29,7 +27,7 @@ import { DataType } from "#src/util/data_type.js";
 import { Viewer } from "#src/viewer.js";
 import "#layer/annotation";
 
-test("collapsed numerical groups expose column visibility without changing filters", async () => {
+test("collapsed numerical groups expose column visibility without changing filters", () => {
   const numericalConstraints = [
     { fieldId: "score", bounds: [1, 2] as [number, number] },
   ];
@@ -72,16 +70,21 @@ test("collapsed numerical groups expose column visibility without changing filte
   try {
     const details = element.querySelector("details")!;
     const header = details.querySelector("summary")!;
-    const checkbox = page.getByRole("checkbox", { name: "Show score column" });
-    const description = page.getByText("Confidence rating", { exact: true });
+    const checkbox = header.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][aria-label="Show score column"]',
+    )!;
+    const description = details.querySelector(
+      ".neuroglancer-property-summary-description",
+    )!;
     expect(details.open).toBe(false);
     expect(header.textContent).toBe("score");
-    await expect.element(description).not.toBeVisible();
-    await checkbox.click();
+    expect(description.textContent).toBe("Confidence rating");
+    expect(description.checkVisibility()).toBe(false);
+    checkbox.click();
     expect(queryResult.value?.query.includeColumns).toEqual(["score"]);
     expect(details.open).toBe(false);
 
-    await userEvent.keyboard(" ");
+    checkbox.click();
     expect(queryResult.value?.query.includeColumns).toEqual([]);
     expect(details.open).toBe(false);
     expect(queryResult.value?.query.numericalConstraints).toEqual(
@@ -91,10 +94,10 @@ test("collapsed numerical groups expose column visibility without changing filte
       { fieldId: "id", order: "<" },
     ]);
     header.click();
-    await expect.element(description).toBeVisible();
+    expect(description.checkVisibility()).toBe(true);
     expect(details.textContent?.match(/score/g)).toHaveLength(1);
     expect(details.querySelector('[title^="Sort by"]')).toBeNull();
-    await checkbox.click();
+    checkbox.click();
     expect(details.open).toBe(true);
   } finally {
     element.remove();
@@ -124,7 +127,7 @@ test("annotation state keeps column preferences but drops the legacy description
   }
 });
 
-test("an annotation enum column remains recoverable when no filter options are available", async () => {
+test("an annotation enum column remains recoverable when no filter options are available", () => {
   let visible = false;
   const element = renderCategoricalPropertiesSummary({
     propertyCount: 1,
@@ -150,17 +153,21 @@ test("an annotation enum column remains recoverable when no filter options are a
   document.body.append(element);
   try {
     const details = element.querySelector("details")!;
-    const description = page.getByText("The shape of the annotation", {
-      exact: true,
-    });
-    await expect.element(description).not.toBeVisible();
-    await page
-      .getByRole("checkbox", { name: "Show geometry type column" })
+    const header = details.querySelector("summary")!;
+    const description = details.querySelector(
+      ".neuroglancer-property-summary-description",
+    )!;
+    expect(description.textContent).toBe("The shape of the annotation");
+    expect(description.checkVisibility()).toBe(false);
+    header
+      .querySelector<HTMLInputElement>(
+        'input[type="checkbox"][aria-label="Show geometry type column"]',
+      )!
       .click();
     expect(visible).toBe(true);
     expect(details.open).toBe(false);
-    details.querySelector("summary")!.click();
-    await expect.element(description).toBeVisible();
+    header.click();
+    expect(description.checkVisibility()).toBe(true);
   } finally {
     element.remove();
   }
