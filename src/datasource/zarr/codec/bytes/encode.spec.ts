@@ -3,7 +3,6 @@ import "#src/datasource/zarr/codec/bytes/encode.js";
 import { encodeArray } from "#src/datasource/zarr/codec/encode.js";
 import type { CodecChainSpec } from "#src/datasource/zarr/codec/index.js";
 import { CodecKind } from "#src/datasource/zarr/codec/index.js";
-import { DataType } from "#src/util/data_type.js";
 import { ENDIANNESS, Endianness } from "#src/util/endian.js";
 
 const OTHER_ENDIANNESS =
@@ -18,7 +17,7 @@ function bytesCodecChain(endian: Endianness): CodecChainSpec {
       configuration: { endian },
     },
     [CodecKind.bytesToBytes]: [],
-    arrayInfo: [{ dataType: DataType.UINT16, chunkShape: [2] }],
+    arrayInfo: [{ sourceDataType: "uint16", chunkShape: [2] }],
     layoutInfo: [],
     encodedSize: [],
   };

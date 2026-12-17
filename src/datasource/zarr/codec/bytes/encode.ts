@@ -22,6 +22,10 @@ import {
 } from "#src/datasource/zarr/codec/index.js";
 import { DATA_TYPE_BYTES } from "#src/sliceview/base.js";
 import { convertEndian, ENDIANNESS } from "#src/util/endian.js";
+import {
+  getSourceDataType,
+  isStoredNatively,
+} from "#src/util/source_data_type.js";
 
 registerCodec({
   name: "bytes",
@@ -31,7 +35,14 @@ registerCodec({
     encodedArrayInfo: CodecArrayInfo,
     decoded: ArrayBufferView,
   ): Promise<Uint8Array> {
-    const bytesPerElement = DATA_TYPE_BYTES[encodedArrayInfo.dataType];
+    const sourceDataType = getSourceDataType(encodedArrayInfo.sourceDataType);
+    if (!isStoredNatively(sourceDataType)) {
+      throw new Error(
+        `Writing ${sourceDataType.name} is not supported: chunks hold it ` +
+          "converted for display, not as stored.",
+      );
+    }
+    const bytesPerElement = DATA_TYPE_BYTES[sourceDataType.dataType];
     const bytes = new Uint8Array(
       decoded.buffer,
       decoded.byteOffset,
