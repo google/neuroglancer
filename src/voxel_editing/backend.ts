@@ -79,6 +79,24 @@ interface ChunkContext {
   strideZ: number;
 }
 
+// Distinct chunks are independent read-modify-writes: overlap their round
+// trips instead of paying them in series.
+const MAX_CONCURRENT_CHUNK_WRITES = 16;
+
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]!);
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+}
+
 class BackendVoxelAccessor {
   private chunkContexts = new Map<string, ChunkContext>();
   private pendingLoads = new Map<string, Promise<ChunkContext>>();
@@ -528,7 +546,10 @@ export class VoxelEditingController extends SharedObject {
       description: "Voxel Edit",
     };
 
-    for (const [lodChunkKey, chunkEdits] of editsByLodChunkKey.entries()) {
+    const writeChunkEdits = async ([lodChunkKey, chunkEdits]: [
+      string,
+      Map<number, bigint>,
+    ]) => {
       try {
         const parsedKey = parseLodChunkKey(lodChunkKey);
         if (!parsedKey) {
@@ -536,7 +557,7 @@ export class VoxelEditingController extends SharedObject {
           console.error(msg);
           failedLodChunkKeys.push(lodChunkKey);
           if (firstErrorMessage === undefined) firstErrorMessage = msg;
-          continue;
+          return;
         }
         const source = this.sources.get(parsedKey.lodIndex);
         if (!source) {
@@ -544,7 +565,7 @@ export class VoxelEditingController extends SharedObject {
           console.error(msg);
           failedLodChunkKeys.push(lodChunkKey);
           if (firstErrorMessage === undefined) firstErrorMessage = msg;
-          continue;
+          return;
         }
 
         const indices = Array.from(chunkEdits.keys());
@@ -574,7 +595,12 @@ export class VoxelEditingController extends SharedObject {
         failedLodChunkKeys.push(lodChunkKey);
         if (firstErrorMessage === undefined) firstErrorMessage = msg;
       }
-    }
+    };
+    await runWithConcurrency(
+      [...editsByLodChunkKey.entries()],
+      MAX_CONCURRENT_CHUNK_WRITES,
+      writeChunkEdits,
+    );
 
     // Failed keys are excluded: their store was not modified, so a real
     // reload would refetch unchanged data and race with the failure
@@ -1210,11 +1236,16 @@ export class VoxelEditingController extends SharedObject {
     const chunksToReload = new Set<string>();
     let success = true;
 
-    for (const [lodChunkKey, change] of action.changes.entries()) {
+    const applyChange = async ([lodChunkKey, change]: [
+      string,
+      VoxelChange,
+    ]) => {
+      // Stop starting new writes after the first failure.
+      if (!success) return;
       const parsedKey = parseLodChunkKey(lodChunkKey);
-      if (!parsedKey) continue;
+      if (!parsedKey) return;
       const source = this.sources.get(parsedKey.lodIndex);
-      if (!source) continue;
+      if (!source) return;
 
       const valuesToApply = useOldValues ? change.oldValues : change.newValues;
       try {
@@ -1236,9 +1267,13 @@ export class VoxelEditingController extends SharedObject {
           lodChunkKeys: [lodChunkKey],
           message: useOldValues ? "Undo failed." : "Redo failed.",
         });
-        break;
       }
-    }
+    };
+    await runWithConcurrency(
+      [...action.changes.entries()],
+      MAX_CONCURRENT_CHUNK_WRITES,
+      applyChange,
+    );
 
     if (success) {
       targetStack.push(action);
