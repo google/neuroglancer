@@ -171,10 +171,14 @@ export type ShaderUiControl =
   | ShaderTransferFunctionControl
   | ShaderPropertyControl;
 
-function shaderUiControlsEqual(a: ShaderUiControl, b: ShaderUiControl) {
+export function getShaderUiControlKey(control: ShaderUiControl): string {
   const replacer = (_key: string, value: unknown) =>
     value instanceof Map ? [...value] : value;
-  return JSON.stringify(a, replacer) === JSON.stringify(b, replacer);
+  return JSON.stringify(control, replacer);
+}
+
+function shaderUiControlsEqual(a: ShaderUiControl, b: ShaderUiControl) {
+  return getShaderUiControlKey(a) === getShaderUiControlKey(b);
 }
 
 export interface ShaderControlParseError {

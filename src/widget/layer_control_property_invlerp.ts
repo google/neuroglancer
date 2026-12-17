@@ -51,6 +51,7 @@ export function propertyInvlerpLayerControl<LayerType extends UserLayer>(
   },
 ): LayerControlFactory<LayerType, VariableDataTypeInvlerpWidget> {
   return {
+    getWatchableValue: (layer) => getter(layer).watchableValue,
     makeControl: (layer, context, options) => {
       const {
         watchableValue,

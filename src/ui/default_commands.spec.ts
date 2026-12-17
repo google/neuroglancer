@@ -47,7 +47,6 @@ const UNBOUND_BY_DEFAULT = new Set<ActionIdentifier>([
   "toggle-selection-details-panel",
   "toggle-layer-side-panel",
   "toggle-settings-panel",
-  "new-tool-palette",
 ]);
 
 function makeDefaultInputEventBindings(): InputEventBindings {

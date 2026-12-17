@@ -39,6 +39,7 @@ export function channelInvlerpLayerControl<LayerType extends UserLayer>(
   },
 ): LayerControlFactory<LayerType, InvlerpWidget> {
   return {
+    getWatchableValue: (layer) => getter(layer).watchableValue,
     makeControl: (layer, context, options) => {
       const {
         watchableValue,

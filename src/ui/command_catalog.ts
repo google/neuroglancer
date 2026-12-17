@@ -30,6 +30,7 @@ import {
   type LocalToolBinder,
 } from "#src/ui/tool.js";
 import type { MultiToolPaletteState } from "#src/ui/tool_palette.js";
+import { CANNED_PALETTES } from "#src/ui/tool_palette.js";
 import { parseToolQuery } from "#src/ui/tool_query.js";
 import type { DebouncedFunction } from "#src/util/animation_frame_debounce.js";
 import { animationFrameDebounce } from "#src/util/animation_frame_debounce.js";
@@ -393,6 +394,26 @@ export class CommandCatalog extends RefCounted {
           `Show/hide ${name}`,
           () => {
             palette.location.visible = !palette.location.visible;
+          },
+        ),
+      });
+    }
+
+    const newToolPaletteGroup: CommandGroup = {
+      label: "New Tool Palette",
+      shortcut: "",
+    };
+    for (const cannedPalette of CANNED_PALETTES) {
+      commands.push({
+        label: cannedPalette.query === "" ? "Blank" : cannedPalette.name,
+        shortcut: "",
+        source: "derived",
+        group: newToolPaletteGroup,
+        command: new CallbackCommand(
+          `new-tool-palette-${cannedPalette.name}`,
+          `New ${cannedPalette.name} palette`,
+          () => {
+            toolPalettes.addCanned(cannedPalette);
           },
         ),
       });

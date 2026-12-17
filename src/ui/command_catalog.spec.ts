@@ -161,9 +161,12 @@ describe("CommandCatalog.filter", () => {
     );
   }
 
-  it("returns all commands for an empty query", () => {
+  it("lists every ungrouped command for an empty query", () => {
     const catalog = makeCatalog();
-    expect(catalog.filter("")).toStrictEqual(catalog.commands);
+    expect(catalog.filter("").map((entry) => entry.label)).toStrictEqual([
+      "Edit JSON State",
+      "Screenshot",
+    ]);
   });
 
   it("matches a command by label", () => {
@@ -317,11 +320,16 @@ describe("CommandCatalog tool palettes", () => {
     };
   }
 
-  function makePaletteContext(palettes: ReturnType<typeof makePalette>[]) {
+  function makePaletteContext(
+    palettes: ReturnType<typeof makePalette>[],
+    addedQueries: string[] = [],
+  ) {
     const context = makeContext();
     (context as unknown as { toolPalettes: unknown }).toolPalettes = {
       changedShallow: noopSignal,
       palettes: new Set(palettes),
+      addCanned: (palette: { query: string }) =>
+        addedQueries.push(palette.query),
     };
     return context;
   }
@@ -334,6 +342,24 @@ describe("CommandCatalog tool palettes", () => {
       expect(entries.map((entry) => entry.label)).toStrictEqual(["Palette"]);
       entries[0].command.invoke({ dispatchTarget: new EventTarget() });
       expect(palette.location.visible).toBe(true);
+    } finally {
+      catalog.dispose();
+    }
+  });
+
+  it("opens a blank palette or any built-in palette from New Tool Palette", () => {
+    const addedQueries: string[] = [];
+    const catalog = new CommandCatalog(makePaletteContext([], addedQueries));
+    try {
+      const entries = catalog.filter("", "New Tool Palette");
+      expect(entries.map((entry) => entry.label)).toStrictEqual([
+        "Blank",
+        "All controls",
+        "Shader controls",
+        "Volume rendering",
+      ]);
+      entries[3].command.invoke({ dispatchTarget: new EventTarget() });
+      expect(addedQueries).toStrictEqual(["type:/^volumeRendering/"]);
     } finally {
       catalog.dispose();
     }

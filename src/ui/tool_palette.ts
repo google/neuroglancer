@@ -16,6 +16,7 @@
 
 import "#src/ui/tool_palette.css";
 
+import svg_link from "ikonate/icons/link.svg?raw";
 import svg_search from "ikonate/icons/search.svg?raw";
 import svg_tool from "ikonate/icons/tool.svg?raw";
 import { debounce } from "lodash-es";
@@ -24,6 +25,7 @@ import {
   ElementVisibilityFromTrackableBoolean,
   TrackableBooleanCheckbox,
 } from "#src/trackable_boolean.js";
+import type { WatchableValueInterface } from "#src/trackable_value.js";
 import {
   makeCachedDerivedWatchableValue,
   makeCachedLazyDerivedWatchableValue,
@@ -92,6 +94,7 @@ import type { Viewer } from "#src/viewer.js";
 import { CheckboxIcon } from "#src/widget/checkbox_icon.js";
 import { makeDeleteButton } from "#src/widget/delete_button.js";
 import { DependentViewWidget } from "#src/widget/dependent_view_widget.js";
+import { LayerControlTool } from "#src/widget/layer_control.js";
 import type {
   CompletionResult,
   CompletionWithDescription,
@@ -271,6 +274,8 @@ export class ToolPaletteState extends RefCounted implements Trackable {
 
   queryDefined;
 
+  readonly controlLink = new PaletteControlLink();
+
   private trackable = new CompoundTrackable();
 
   get changed() {
@@ -307,6 +312,80 @@ export class ToolPaletteState extends RefCounted implements Trackable {
 
   toJSON() {
     return { ...this.location.toJSON(), ...this.trackable.toJSON() };
+  }
+}
+
+export interface PaletteControl {
+  // Equal only for controls whose values are interchangeable.
+  readonly matchKey: string;
+  readonly watchableValue: WatchableValueInterface<unknown>;
+  // Needed when edits change the value object in place.
+  readonly copyValue?: (value: unknown) => unknown;
+}
+
+export class PaletteControlLink {
+  readonly enabled = new WatchableValue<boolean>(false);
+  private readonly controls = new Set<PaletteControl>();
+  private readonly included = new Map<
+    WatchableValueInterface<unknown>,
+    WatchableValue<boolean>
+  >();
+  private applying = false;
+
+  add(control: PaletteControl): () => void {
+    this.controls.add(control);
+    const removeListener = control.watchableValue.changed.add(() =>
+      this.applyToMatching(control),
+    );
+    return () => {
+      removeListener();
+      this.controls.delete(control);
+    };
+  }
+
+  // Keyed by the value, so that the choice outlives a re-render of the control.
+  getIncluded(control: PaletteControl): WatchableValue<boolean> {
+    const { watchableValue } = control;
+    let included = this.included.get(watchableValue);
+    if (included === undefined) {
+      included = new WatchableValue<boolean>(true);
+      this.included.set(watchableValue, included);
+    }
+    return included;
+  }
+
+  setIncludedForMatching(source: PaletteControl, included: boolean) {
+    for (const control of this.controls) {
+      if (control.matchKey === source.matchKey) {
+        this.getIncluded(control).value = included;
+      }
+    }
+  }
+
+  private isIncluded(control: PaletteControl) {
+    return this.included.get(control.watchableValue)?.value ?? true;
+  }
+
+  private applyToMatching(source: PaletteControl) {
+    if (!this.enabled.value || this.applying || !this.isIncluded(source)) {
+      return;
+    }
+    this.applying = true;
+    try {
+      const { value } = source.watchableValue;
+      for (const control of this.controls) {
+        if (
+          control === source ||
+          control.matchKey !== source.matchKey ||
+          !this.isIncluded(control)
+        ) {
+          continue;
+        }
+        control.watchableValue.value = control.copyValue?.(value) ?? value;
+      }
+    } finally {
+      this.applying = false;
+    }
   }
 }
 
@@ -482,6 +561,36 @@ class RenderedTool extends RefCounted {
     this.element.title = text;
   }
 
+  private makeLinkCheckbox(
+    context: RefCounted,
+    paletteControl: PaletteControl,
+  ): HTMLElement {
+    const { controlLink } = this.palette.state;
+    context.registerDisposer(controlLink.add(paletteControl));
+    const included = controlLink.getIncluded(paletteControl);
+    const { element } = context.registerDisposer(
+      new CheckboxIcon(included, {
+        svg: svg_link,
+        enableTitle:
+          "Link all matching controls (Shift+click: only this control)",
+        disableTitle:
+          "Unlink all matching controls (Shift+click: only this control)",
+        backgroundScheme: "dark",
+      }),
+    );
+    element.addEventListener("click", (event) => {
+      // Stops the enclosing label from forwarding the click to the control.
+      event.preventDefault();
+      if (!event.shiftKey) {
+        controlLink.setIncludedForMatching(paletteControl, included.value);
+      }
+    });
+    context.registerDisposer(
+      new ElementVisibilityFromTrackableBoolean(controlLink.enabled, element),
+    );
+    return element;
+  }
+
   private updateView() {
     let { context } = this;
     const { element } = this;
@@ -492,6 +601,12 @@ class RenderedTool extends RefCounted {
     this.context = context = new RefCounted();
     const { tool } = this;
     let toolElement = this.tool.renderInPalette(context);
+    if (toolElement !== undefined && tool instanceof LayerControlTool) {
+      const paletteControl = tool.getPaletteControl();
+      if (paletteControl !== undefined) {
+        toolElement.prepend(this.makeLinkCheckbox(context, paletteControl));
+      }
+    }
     if (toolElement === undefined) {
       toolElement = document.createElement("div");
       toolElement.textContent = "Loading...";
@@ -711,6 +826,16 @@ export class ToolPalettePanel extends SidePanel {
       ),
     );
     titleBar.appendChild(searchButton.element);
+    titleBar.appendChild(
+      this.registerDisposer(
+        new CheckboxIcon(state.controlLink.enabled, {
+          svg: svg_link,
+          enableTitle: "Link matching controls (experimental, not saved)",
+          disableTitle: "Unlink matching controls",
+          backgroundScheme: "dark",
+        }),
+      ).element,
+    );
     this.registerDisposer(
       new ElementVisibilityFromTrackableBoolean(hasQuery, searchButton.element),
     );
@@ -1039,6 +1164,12 @@ export class MultiToolPaletteState implements Trackable {
     return palette;
   }
 
+  addCanned(palette: CannedPalette): ToolPaletteState {
+    const newPalette = this.addNew({ name: palette.name });
+    newPalette.query.value = palette.query;
+    return newPalette;
+  }
+
   // Ensures all palette titles are unique.
   private checkingTitles = false;
   private checkTitles(changedPalette: ToolPaletteState) {
@@ -1165,11 +1296,18 @@ export class PaletteListDropdownItem extends RefCounted {
   }
 }
 
-interface CannedPalette {
-  name: string;
-  description?: string;
-  query: string;
+export interface CannedPalette {
+  readonly name: string;
+  readonly description?: string;
+  readonly query: string;
 }
+
+export const CANNED_PALETTES: readonly CannedPalette[] = [
+  { name: "Palette", description: "New empty palette", query: "" },
+  { name: "All controls", query: "+" },
+  { name: "Shader controls", query: "type:shaderControl" },
+  { name: "Volume rendering", query: "type:/^volumeRendering/" },
+];
 
 class PaletteListCannedDropdownItem {
   element = document.createElement("li");
@@ -1181,17 +1319,10 @@ class PaletteListCannedDropdownItem {
     element.classList.add("neuroglancer-tool-palette-dropdown-canned-item");
     element.textContent = palette.description ?? palette.name;
     element.addEventListener("click", () => {
-      const newPalette = state.addNew({ name: palette.name });
-      newPalette.query.value = palette.query;
+      state.addCanned(palette);
     });
   }
 }
-
-export const CANNED_PALETTES: CannedPalette[] = [
-  { name: "Palette", description: "New empty palette", query: "" },
-  { name: "All controls", query: "+" },
-  { name: "Shader controls", query: "type:shaderControl" },
-];
 
 export class MultiToolPaletteDropdown extends RefCounted {
   element = document.createElement("div");
