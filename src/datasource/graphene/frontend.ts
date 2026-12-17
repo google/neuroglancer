@@ -1019,7 +1019,7 @@ class MergeState extends RefCounted implements Trackable {
   }
 }
 
-class FindPathState extends RefCounted implements Trackable {
+export class FindPathState extends RefCounted implements Trackable {
   changed = new NullarySignal();
   triggerPathUpdate = new NullarySignal();
   source = new TrackableValue<SegmentSelection | undefined>(
@@ -1032,21 +1032,17 @@ class FindPathState extends RefCounted implements Trackable {
   );
   centroids = new TrackableValue<number[][]>([], (x) => x);
   precisionMode = new TrackableBoolean(true);
+  private pathRequest?: AbortController;
 
   constructor() {
     super();
-    this.registerDisposer(
-      this.source.changed.add(() => {
-        this.centroids.reset();
-        this.changed.dispatch();
-      }),
-    );
-    this.registerDisposer(
-      this.target.changed.add(() => {
-        this.centroids.reset();
-        this.changed.dispatch();
-      }),
-    );
+    const endpointChanged = () => {
+      this.pathRequest?.abort();
+      this.centroids.reset();
+      this.changed.dispatch();
+    };
+    this.registerDisposer(this.source.changed.add(endpointChanged));
+    this.registerDisposer(this.target.changed.add(endpointChanged));
     this.registerDisposer(this.centroids.changed.add(this.changed.dispatch));
   }
 
@@ -1082,6 +1078,9 @@ class FindPathState extends RefCounted implements Trackable {
     const newValue = newValues.size === 1 ? [...newValues][0] : undefined;
     const sourceChanged = !!source && oldValues.has(source.rootId);
     const targetChanged = !!target && oldValues.has(target.rootId);
+    if (!sourceChanged && !targetChanged) return;
+    const requestPending = this.pathRequest?.signal.aborted === false;
+    this.pathRequest?.abort();
     if (newValue) {
       if (sourceChanged) {
         source.rootId = newValue;
@@ -1089,20 +1088,26 @@ class FindPathState extends RefCounted implements Trackable {
       if (targetChanged) {
         target.rootId = newValue;
       }
-      // don't want to fire off multiple changed
-      if (sourceChanged || targetChanged) {
-        if (this.centroids.value.length) {
-          this.centroids.reset();
-          this.triggerPathUpdate.dispatch();
-        } else {
-          this.changed.dispatch();
-        }
+      if (this.centroids.value.length || requestPending) {
+        this.centroids.reset();
+        this.triggerPathUpdate.dispatch();
+      } else {
+        this.changed.dispatch();
       }
     } else {
-      if (sourceChanged || targetChanged) {
-        this.reset();
-      }
+      this.centroids.reset();
+      if (source && target) this.triggerPathUpdate.dispatch();
     }
+  }
+
+  startRequest() {
+    this.pathRequest?.abort();
+    this.pathRequest = new AbortController();
+    return this.pathRequest.signal;
+  }
+
+  finishRequest(signal: AbortSignal) {
+    if (this.pathRequest?.signal === signal) this.pathRequest = undefined;
   }
 
   reset() {
@@ -1266,7 +1271,7 @@ class MulticutState extends RefCounted implements Trackable {
   }
 }
 
-class GraphConnection extends SegmentationGraphSourceConnection {
+export class GraphConnection extends SegmentationGraphSourceConnection {
   public annotationLayerStates: AnnotationLayerState[] = [];
   public mergeAnnotationState: AnnotationLayerState;
   public findPathAnnotationState: AnnotationLayerState;
@@ -1441,11 +1446,25 @@ class GraphConnection extends SegmentationGraphSourceConnection {
     const findPathChanged = () => {
       const { path, source, target } = findPathState;
       const annotationSource = findPathGroup.source;
-      if (source.value && !source.value.annotationReference) {
-        addSelection(annotationSource, source.value, "find path source");
-      }
-      if (target.value && !target.value.annotationReference) {
-        addSelection(annotationSource, target.value, "find path target");
+      for (const [endpoint, description] of [
+        [source.value, "find path source"],
+        [target.value, "find path target"],
+      ] as const) {
+        if (!endpoint) continue;
+        const ref = endpoint.annotationReference;
+        if (!ref) {
+          addSelection(annotationSource, endpoint, description);
+        } else if (
+          ref.value &&
+          ref.value.relatedSegments?.[0]?.[1] !== endpoint.rootId
+        ) {
+          annotationSource.update(ref, {
+            ...ref.value,
+            relatedSegments: [
+              BigUint64Array.of(endpoint.segmentId, endpoint.rootId),
+            ],
+          });
+        }
       }
       for (const annotation of annotationSource) {
         if (
@@ -1460,19 +1479,18 @@ class GraphConnection extends SegmentationGraphSourceConnection {
       }
     };
     this.registerDisposer(findPathState.changed.add(findPathChanged));
+    const findPathLifetime = new AbortController();
+    this.registerDisposer(() => findPathLifetime.abort());
     this.registerDisposer(
       findPathState.triggerPathUpdate.add(() => {
-        const loadedSubsource = getGraphLoadedSubsource(this.layer)!;
         const annotationToNanometers =
           loadedSubsource.loadedDataSource.transform.inputSpace.value.scales.map(
             (x) => x / 1e-9,
           );
-        this.submitFindPath(
-          findPathState.precisionMode.value,
+        void this.submitFindPath(
           annotationToNanometers,
-        ).then((success) => {
-          success;
-        });
+          findPathLifetime.signal,
+        );
       }),
     );
     findPathChanged(); // initial state
@@ -1804,23 +1822,81 @@ class GraphConnection extends SegmentationGraphSourceConnection {
   }
 
   async submitFindPath(
-    precisionMode: boolean,
+    this: {
+      graph: Pick<GrapheneGraphSource, "getRoot" | "findPath">;
+      state: { findPathState: FindPathState };
+    },
     annotationToNanometers: Float64Array,
-  ): Promise<boolean> {
+    connectionSignal: AbortSignal,
+  ) {
     const {
       state: { findPathState },
     } = this;
-    const { source, target } = findPathState;
-    if (!source.value || !target.value) return false;
-    const centroids = await this.graph.findPath(
-      source.value,
-      target.value,
-      precisionMode,
-      annotationToNanometers,
+    const {
+      source: { value: source },
+      target: { value: target },
+      precisionMode: { value: precisionMode },
+      centroids,
+    } = findPathState;
+    if (!source || !target) {
+      StatusMessage.showTemporaryMessage("Select both anchors to find a path.");
+      return;
+    }
+    const requestSignal = findPathState.startRequest();
+    const signal = AbortSignal.any([requestSignal, connectionSignal]);
+    const status = new StatusMessage(true);
+    status.setText(
+      `Finding path between ${source.segmentId} and ${target.segmentId}`,
     );
-    StatusMessage.showTemporaryMessage("Path found!", 5000);
-    findPathState.centroids.value = centroids;
-    return true;
+    const disposeStatus = () => status.dispose();
+    signal.addEventListener("abort", disposeStatus, { once: true });
+    try {
+      centroids.reset();
+      const [sourceRoot, targetRoot] = await Promise.all([
+        this.graph.getRoot(source.segmentId, signal),
+        this.graph.getRoot(target.segmentId, signal),
+      ]);
+      signal.throwIfAborted();
+      source.rootId = sourceRoot;
+      target.rootId = targetRoot;
+      findPathState.changed.dispatch();
+      signal.throwIfAborted();
+      if (sourceRoot !== targetRoot) {
+        StatusMessage.showTemporaryMessage(
+          "No path found: the anchors are in different segments.",
+          5000,
+        );
+        return;
+      }
+      const result = await this.graph.findPath(
+        source,
+        target,
+        precisionMode,
+        annotationToNanometers,
+        signal,
+      );
+      signal.throwIfAborted();
+      centroids.value = result;
+      signal.throwIfAborted();
+      StatusMessage.showTemporaryMessage(
+        result.length ? "Path found!" : "No path found between the anchors.",
+        5000,
+      );
+    } catch (e) {
+      if (signal.aborted) return;
+      const message =
+        e instanceof HttpError
+          ? (await parseGrapheneError(e).catch(() => undefined)) || e.message
+          : String(e);
+      if (!signal.aborted) {
+        const errorStatus = new StatusMessage();
+        errorStatus.setErrorMessage(`Path finding failed: ${message}`);
+      }
+    } finally {
+      signal.removeEventListener("abort", disposeStatus);
+      if (!signal.aborted) disposeStatus();
+      findPathState.finishRequest(requestSignal);
+    }
   }
 }
 
@@ -1872,21 +1948,21 @@ const selectionInNanometers = (
 class GrapheneGraphServerInterface {
   constructor(private httpSource: HttpSource) {}
 
-  async getRoot(segment: bigint, timestamp = "") {
+  async getRoot(segment: bigint, timestamp = "", signal?: AbortSignal) {
     const timestampEpoch = new Date(timestamp).valueOf() / 1000;
     const { fetchOkImpl, baseUrl } = this.httpSource;
-    const jsonResp = await withErrorMessageHTTP(
-      fetchOkImpl(
-        `${baseUrl}/node/${String(segment)}/root?int64_as_str=1${
-          Number.isNaN(timestampEpoch) ? "" : `&timestamp=${timestampEpoch}`
-        }`,
-        {},
-      ).then((response) => response.json()),
-      {
-        initialMessage: `Retrieving root for segment ${segment}`,
-        errorPrefix: "Could not fetch root: ",
-      },
-    );
+    const promise = fetchOkImpl(
+      `${baseUrl}/node/${String(segment)}/root?int64_as_str=1${
+        Number.isNaN(timestampEpoch) ? "" : `&timestamp=${timestampEpoch}`
+      }`,
+      { signal },
+    ).then((response) => response.json());
+    const jsonResp = await (signal
+      ? promise
+      : withErrorMessageHTTP(promise, {
+          initialMessage: `Retrieving root for segment ${segment}`,
+          errorPrefix: "Could not fetch root: ",
+        }));
     return parseUint64(jsonResp.root_id);
   }
 
@@ -1967,6 +2043,7 @@ class GrapheneGraphServerInterface {
     first: SegmentSelection,
     second: SegmentSelection,
     precisionMode: boolean,
+    signal: AbortSignal,
   ) {
     const { fetchOkImpl, baseUrl } = this.httpSource;
     const promise = fetchOkImpl(
@@ -1975,19 +2052,15 @@ class GrapheneGraphServerInterface {
       )}`,
       {
         method: "POST",
+        signal,
         body: JSON.stringify([
           [String(first.rootId), ...first.position],
           [String(second.rootId), ...second.position],
         ]),
       },
     );
-    const jsonResp = await withErrorMessageHTTP(
-      promise.then((response) => response.json()),
-      {
-        initialMessage: `Finding path between ${first.segmentId} and ${second.segmentId}`,
-        errorPrefix: "Path finding failed: ",
-      },
-    );
+    const jsonResp = await promise.then((response) => response.json());
+    signal.throwIfAborted();
     const supervoxelCentroidsKey = "centroids_list";
     const centroids = verifyObjectProperty(
       jsonResp,
@@ -2058,8 +2131,8 @@ class GrapheneGraphSource extends SegmentationGraphSource {
     );
   }
 
-  getRoot(segment: bigint) {
-    return this.graphServer.getRoot(segment);
+  getRoot(segment: bigint, signal?: AbortSignal) {
+    return this.graphServer.getRoot(segment, undefined, signal);
   }
 
   async isL2CacheUrlAvailable() {
@@ -2084,11 +2157,13 @@ class GrapheneGraphSource extends SegmentationGraphSource {
     l2CacheUrl: string,
     table: string,
     l2Ids: string[],
+    signal: AbortSignal,
   ) {
     const { fetchOkImpl } = this.httpSource;
     const repCoordinatesUrl = `${l2CacheUrl}/table/${table}/attributes`;
     const promise = fetchOkImpl(repCoordinatesUrl, {
       method: "POST",
+      signal,
       body: JSON.stringify({
         l2_ids: l2Ids,
       }),
@@ -2101,14 +2176,17 @@ class GrapheneGraphSource extends SegmentationGraphSource {
     second: SegmentSelection,
     precisionMode: boolean,
     annotationToNanometers: Float64Array,
+    signal: AbortSignal,
   ): Promise<number[][]> {
     const { l2CacheUrl, table } = this.info.app;
     const l2CacheAvailable =
       precisionMode && (await this.isL2CacheUrlAvailable());
+    signal.throwIfAborted();
     let { centroids, l2_path } = await this.graphServer.findPath(
       selectionInNanometers(first, annotationToNanometers),
       selectionInNanometers(second, annotationToNanometers),
       precisionMode && !l2CacheAvailable,
+      signal,
     );
     if (precisionMode && l2CacheAvailable && l2_path) {
       try {
@@ -2116,6 +2194,7 @@ class GrapheneGraphSource extends SegmentationGraphSource {
           l2CacheUrl,
           table,
           l2_path,
+          signal,
         );
         // The l2 cache always includes an entry for every requested id, but
         // that entry has no rep_coord_nm when the properties have not been
@@ -2137,6 +2216,7 @@ class GrapheneGraphSource extends SegmentationGraphSource {
           })
           .filter((x): x is number[] => x !== undefined);
       } catch (e) {
+        signal.throwIfAborted();
         console.log("e", e);
       }
     }
@@ -2980,7 +3060,7 @@ class FindPathTool extends LayerTool<SegmentationUserLayer> {
     body.appendChild(
       makeIcon({
         text: "Submit",
-        title: "Submit Find Path",
+        title: "Find or reload the path between the selected anchors",
         onClick: () => {
           submitAction();
         },
@@ -3002,11 +3082,10 @@ class FindPathTool extends LayerTool<SegmentationUserLayer> {
     );
     const label = document.createElement("label");
     const labelText = document.createElement("span");
-    labelText.textContent = "Precision mode: ";
-    label.appendChild(labelText);
+    labelText.textContent = "Precision mode";
     label.title =
       "Precision mode returns a more accurate path, but takes longer.";
-    label.appendChild(checkbox.element);
+    label.append(labelText, checkbox.element);
     body.appendChild(label);
     const annotationElements = document.createElement("div");
     annotationElements.classList.add("find-path-annotations");
