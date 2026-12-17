@@ -3199,6 +3199,7 @@ class UndoTool extends LayerTool<SegmentationUserLayer> {
     const { body, header } =
       makeToolActivationStatusMessageWithHeader(activation);
     header.textContent = "Undo edit";
+    body.classList.add("graphene-tool-status");
     body.appendChild(
       makeIcon({
         text: "Undo",
