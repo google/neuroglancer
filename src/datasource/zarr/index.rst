@@ -94,6 +94,7 @@ Supported codecs:
 - blosc
 - bytes
 - gzip
+- reshape
 - sharding_indexed
 - transpose
 - zstd
