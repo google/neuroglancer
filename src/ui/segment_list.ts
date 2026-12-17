@@ -697,6 +697,11 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
           NumericalSummaryQueryResult | undefined
         >,
         setQuery as unknown as (q: NumericalSummaryQuery) => void,
+        {
+          expandableProperties: true,
+          showSortControl: false,
+          showPropertyTypes: false,
+        },
       ),
     );
     {

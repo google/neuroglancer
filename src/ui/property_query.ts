@@ -50,8 +50,7 @@ export interface PropertyQueryComparisonClause extends PropertyQueryClauseBase {
   value: string;
 }
 
-export interface PropertyQueryCategoricalClause
-  extends PropertyQueryClauseBase {
+export interface PropertyQueryCategoricalClause extends PropertyQueryClauseBase {
   type: "categorical";
   exclude: boolean;
   field: string;

@@ -131,6 +131,7 @@ import type {
   NumericalSummaryDataSource,
   NumericalSummaryQuery,
   NumericalSummaryQueryResult,
+  PropertyColumnControl,
 } from "#src/ui/property_summary.js";
 import {
   NumericalPropertiesSummary,
@@ -174,7 +175,6 @@ import { makeCopyButton } from "#src/widget/copy_button.js";
 import { makeDeleteButton } from "#src/widget/delete_button.js";
 import type { DependentViewContext } from "#src/widget/dependent_view_widget.js";
 import { DependentViewWidget } from "#src/widget/dependent_view_widget.js";
-import { makeEyeButton } from "#src/widget/eye_button.js";
 import { makeIcon } from "#src/widget/icon.js";
 import { makeMoveToButton } from "#src/widget/move_to_button.js";
 import { Tab } from "#src/widget/tab_view.js";
@@ -352,7 +352,6 @@ export class AnnotationLayerView extends AccordionTab {
   private updated = false;
   private mutableControls = document.createElement("div");
   private navRow = document.createElement("div");
-  private headerControls = document.createElement("div");
   private headerRow = document.createElement("div");
   private listHeader = document.createElement("div");
   private listContainer = document.createElement("div");
@@ -498,8 +497,6 @@ export class AnnotationLayerView extends AccordionTab {
   private numericalPropertiesSummary: NumericalPropertiesSummary | undefined;
   private numericalDataSource: NumericalSummaryDataSource | undefined;
   private numericalBoundsInitialized = false;
-  private columnDropdown: HTMLElement | undefined;
-  private columnDropdownAnchor: HTMLElement | undefined;
 
   private setPropertyExpanded(id: string, open: boolean) {
     const expanded = this.layer.annotationListExpandedProperties;
@@ -508,22 +505,6 @@ export class AnnotationLayerView extends AccordionTab {
       ? [...expanded.value, id]
       : expanded.value.filter((propertyId) => propertyId !== id);
   }
-
-  private closeColumnDropdown = () => {
-    this.columnDropdown?.remove();
-    this.columnDropdown = undefined;
-    this.columnDropdownAnchor = undefined;
-    document.removeEventListener("pointerdown", this.handleColumnDropdownBlur);
-  };
-
-  private handleColumnDropdownBlur = (event: PointerEvent) => {
-    const target = event.target;
-    if (target instanceof Node && this.columnDropdown?.contains(target)) return;
-    if (target instanceof Node && this.columnDropdownAnchor?.contains(target)) {
-      return;
-    }
-    this.closeColumnDropdown();
-  };
 
   private updateListLoadedAnnotationsToggleVisibility() {
     const hasNonLocalSource = this.annotationStates.states.some(
@@ -725,7 +706,7 @@ export class AnnotationLayerView extends AccordionTab {
     );
     const listToolbar = document.createElement("div");
     listToolbar.classList.add("neuroglancer-annotation-list-toolbar");
-    listToolbar.append(navRow, this.headerControls);
+    listToolbar.append(navRow);
     toolbox.appendChild(listToolbar);
     this.appendChild(toolbox, ANNOTATION_SECTION_JSON_KEY);
     {
@@ -889,9 +870,6 @@ export class AnnotationLayerView extends AccordionTab {
       "neuroglancer-annotation-list-header-container",
       "neuroglancer-property-list-header",
     );
-    this.headerControls.classList.add(
-      "neuroglancer-annotation-column-controls-container",
-    );
     this.listHeader.append(this.headerRow);
     const { listContainer } = this;
     listContainer.classList.add("neuroglancer-annotation-list-container");
@@ -988,7 +966,6 @@ export class AnnotationLayerView extends AccordionTab {
     this.registerDisposer(() => {
       this.layer.annotationListOrder = undefined;
     });
-    this.registerDisposer(this.closeColumnDropdown);
   }
 
   private findStateForAnnotationId(
@@ -1331,9 +1308,10 @@ export class AnnotationLayerView extends AccordionTab {
     return result;
   }
 
-  private togglePropertyColumn(fieldId: string) {
+  private setPropertyColumnVisible(fieldId: string, visible: boolean) {
     const { shownPropertyIds } = this;
-    if (shownPropertyIds.has(fieldId)) {
+    if (shownPropertyIds.has(fieldId) === visible) return;
+    if (!visible) {
       shownPropertyIds.delete(fieldId);
       if (this.sortState?.propertyId === fieldId) {
         this.sortState = undefined;
@@ -1347,8 +1325,7 @@ export class AnnotationLayerView extends AccordionTab {
     this.forceUpdateView();
   }
 
-  private toggleTypeColumn() {
-    const visible = !this.layer.annotationListTypeColumnVisible.value;
+  private setTypeColumnVisible(visible: boolean) {
     this.layer.annotationListTypeColumnVisible.value = visible;
     if (!visible && this.sortState?.propertyId === "type") {
       this.sortState = undefined;
@@ -1383,162 +1360,61 @@ export class AnnotationLayerView extends AccordionTab {
     this.forceUpdateView();
   }
 
-  private getColumnVisibilityOptions() {
-    const result: {
-      group: string;
-      label: string;
-      visible: () => boolean;
-      toggle: () => void;
-    }[] = [
-      {
-        group: "Annotation",
-        label: "Descriptions",
-        visible: () => this.layer.annotationListDescriptionsVisible.value,
-        toggle: () => {
-          this.layer.annotationListDescriptionsVisible.value =
-            !this.layer.annotationListDescriptionsVisible.value;
-          this.forceUpdateView();
-        },
-      },
-      {
-        group: "Annotation",
-        label: "Type",
-        visible: () => this.layer.annotationListTypeColumnVisible.value,
-        toggle: () => this.toggleTypeColumn(),
-      },
-    ];
-    const addCoordinates = (
+  private getPropertyColumnControl(id: string) {
+    return {
+      label: id,
+      isVisible: () => this.shownPropertyIds.has(id),
+      setVisible: (visible: boolean) =>
+        this.setPropertyColumnVisible(id, visible),
+    };
+  }
+
+  private getFieldColumnControls(id: string, showProperty: boolean) {
+    const controls: PropertyColumnControl[] =
+      this.getCoordinateColumnControls(id);
+    if (id === "type") {
+      controls.push({
+        label: "geometry type",
+        isVisible: () => this.layer.annotationListTypeColumnVisible.value,
+        setVisible: (visible) => this.setTypeColumnVisible(visible),
+      });
+    }
+    if (showProperty) controls.push(this.getPropertyColumnControl(id));
+    return controls;
+  }
+
+  private getCoordinateColumnControls(id: string) {
+    const getControl = (
       kind: "global" | "local",
       coordinateSpace: CoordinateSpace,
       indices: readonly number[],
     ) => {
-      for (const index of indices) {
-        const name = coordinateSpace.names[index];
-        result.push({
-          group: "Coordinates",
-          label: kind === "global" ? name : `${name} (local)`,
-          visible: () =>
+      if (!indices.some((index) => coordinateSpace.names[index] === id))
+        return [];
+      return [
+        {
+          label: kind === "global" ? id : `${id} (local)`,
+          isVisible: () =>
             !this.layer.annotationListHiddenCoordinates.value.includes(
-              this.getCoordinateColumnId(kind, name),
+              this.getCoordinateColumnId(kind, id),
             ),
-          toggle: () =>
-            this.setCoordinateColumnVisible(
-              kind,
-              name,
-              this.layer.annotationListHiddenCoordinates.value.includes(
-                this.getCoordinateColumnId(kind, name),
-              ),
-            ),
-        });
-      }
+          setVisible: (visible: boolean) =>
+            this.setCoordinateColumnVisible(kind, id, visible),
+        },
+      ];
     };
-    addCoordinates(
-      "global",
-      this.layer.manager.root.coordinateSpace.value,
-      this.globalDimensionIndices,
-    );
-    addCoordinates(
-      "local",
-      this.layer.localCoordinateSpace.value,
-      this.localDimensionIndices,
-    );
-    const availableProperties = new Map<string, string>();
-    for (const property of this.getAllPropertySpecs()) {
-      availableProperties.set(property.identifier, property.identifier);
-    }
-    for (const property of this.derivedAnalysis?.schemas ?? []) {
-      availableProperties.set(
-        property.identifier,
-        `${property.identifier} (${prettyUnit(property.baseUnit ?? "")})`,
-      );
-    }
-    for (const [identifier, label] of availableProperties) {
-      result.push({
-        group: "Properties",
-        label,
-        visible: () => this.shownPropertyIds.has(identifier),
-        toggle: () => this.togglePropertyColumn(identifier),
-      });
-    }
-    return result;
-  }
-
-  private toggleColumnDropdown(anchor: HTMLElement) {
-    if (this.columnDropdown !== undefined) {
-      this.closeColumnDropdown();
-      return;
-    }
-    const dropdown = document.createElement("div");
-    dropdown.classList.add("neuroglancer-annotation-column-dropdown");
-    dropdown.setAttribute("role", "menu");
-    let previousGroup: string | undefined;
-    for (const option of this.getColumnVisibilityOptions()) {
-      if (option.group !== previousGroup) {
-        const group = document.createElement("div");
-        group.classList.add("neuroglancer-annotation-column-dropdown-header");
-        group.textContent = option.group;
-        dropdown.appendChild(group);
-        previousGroup = option.group;
-      }
-      const element = document.createElement("div");
-      element.classList.add("neuroglancer-annotation-column-dropdown-option");
-      element.setAttribute("role", "menuitemcheckbox");
-      element.tabIndex = 0;
-      const label = document.createElement("span");
-      label.textContent = option.label;
-      const eyeButton = makeEyeButton();
-      eyeButton.classList.add("neuroglancer-annotation-column-visibility");
-      element.append(label, eyeButton);
-      const updateVisibility = () => {
-        const visible = option.visible();
-        eyeButton.classList.toggle("neuroglancer-visible", visible);
-        eyeButton.title = visible
-          ? `Hide ${option.label}`
-          : `Show ${option.label}`;
-        element.setAttribute("aria-checked", String(visible));
-      };
-      const toggle = () => {
-        option.toggle();
-        updateVisibility();
-      };
-      element.addEventListener("click", toggle);
-      element.addEventListener("keydown", (event) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
-        event.preventDefault();
-        toggle();
-      });
-      updateVisibility();
-      dropdown.appendChild(element);
-    }
-    document.body.appendChild(dropdown);
-    const anchorRect = anchor.getBoundingClientRect();
-    const { clientHeight, clientWidth } = document.documentElement;
-    dropdown.style.top = `${anchorRect.bottom}px`;
-    dropdown.style.right = `${clientWidth - anchorRect.right}px`;
-    dropdown.style.width = "";
-    dropdown.style.maxHeight = `${Math.max(
-      0,
-      Math.min(300, clientHeight - anchorRect.bottom - 6),
-    )}px`;
-    dropdown.style.maxWidth = "min(320px, calc(100vw - 12px))";
-    this.columnDropdown = dropdown;
-    this.columnDropdownAnchor = anchor;
-    document.addEventListener("pointerdown", this.handleColumnDropdownBlur);
-  }
-
-  private makeColumnControls() {
-    const controls = document.createElement("div");
-    controls.classList.add("neuroglancer-annotation-column-controls");
-    const visibilityButton = makeEyeButton({
-      title: "Choose annotation list columns",
-      onClick: () => this.toggleColumnDropdown(visibilityButton),
-    });
-    visibilityButton.classList.add("neuroglancer-visible");
-    if (this.columnDropdown !== undefined) {
-      this.columnDropdownAnchor = visibilityButton;
-    }
-    controls.appendChild(visibilityButton);
-    return controls;
+    return [
+      ...getControl(
+        "global",
+        this.layer.manager.root.coordinateSpace.value,
+        this.globalDimensionIndices,
+      ),
+      ...getControl(
+        "local",
+        this.layer.localCoordinateSpace.value,
+        this.localDimensionIndices,
+      ),
+    ];
   }
 
   private getSortDirection(
@@ -1625,7 +1501,11 @@ export class AnnotationLayerView extends AccordionTab {
       >,
       this.setNumericalSummaryQuery,
       {
-        showColumnToggle: false,
+        getColumnControls: (property) =>
+          this.getFieldColumnControls(
+            property.id,
+            property.columnToggleable !== false,
+          ),
         showSortControl: false,
         showPropertyTypes: false,
         expandableProperties: true,
@@ -1641,7 +1521,10 @@ export class AnnotationLayerView extends AccordionTab {
     if (summary.listElement !== undefined) {
       this.numericalSummaryContainer.appendChild(summary.listElement);
       for (const property of summary.properties) {
-        if (!declaredPropertyIds.has(property.property.id)) {
+        if (
+          property.property.columnToggleable !== false &&
+          !declaredPropertyIds.has(property.property.id)
+        ) {
           this.derivedSummaryContainer.appendChild(property.element);
         }
       }
@@ -1810,6 +1693,11 @@ export class AnnotationLayerView extends AccordionTab {
 
   private updateQueryStatistics(result: AnnotationQueryResult) {
     const { queryStatisticsElement } = this;
+    const focusedColumnLabel = document.activeElement?.matches(
+      ".neuroglancer-property-summary-column",
+    )
+      ? document.activeElement.getAttribute("aria-label")
+      : null;
     removeChildren(queryStatisticsElement);
     const schema = this.annotationQuerySchema;
     queryStatisticsElement.textContent = `(${result.count}/${result.total})`;
@@ -1833,6 +1721,12 @@ export class AnnotationLayerView extends AccordionTab {
       }
     }
     const groups: IncludeExcludeChipGroup[] = [];
+    const hasStoredType = this.getAllPropertySpecs().some(
+      (property) =>
+        property.identifier === "type" &&
+        property.type !== "rgb" &&
+        property.type !== "rgba",
+    );
     const lastQuery = this.annotationQueryResult.value?.query as
       | AnnotationFilterQuery
       | undefined;
@@ -1939,6 +1833,10 @@ export class AnnotationLayerView extends AccordionTab {
         label: prop.identifier,
         description: prop.description,
         optionCount: new Set(prop.enumValues).size,
+        columnControls: this.getFieldColumnControls(
+          prop.identifier,
+          prop.identifier !== "type" || hasStoredType,
+        ),
         filtered:
           constraint !== undefined &&
           (constraint.include.length !== 0 || constraint.exclude.length !== 0),
@@ -2001,6 +1899,7 @@ export class AnnotationLayerView extends AccordionTab {
         label: fieldId,
         description: prop.description,
         boolean: true,
+        columnControls: this.getFieldColumnControls(fieldId, true),
         filtered: constraint?.value !== undefined,
         hidden: !availablePropertyIds.has(fieldId),
         chips,
@@ -2028,6 +1927,16 @@ export class AnnotationLayerView extends AccordionTab {
     }
     this.typeSummaryContainer.style.display =
       this.typeSummaryContainer.childElementCount === 0 ? "none" : "";
+    if (
+      focusedColumnLabel !== null &&
+      document.activeElement === document.body
+    ) {
+      const selector = `.neuroglancer-property-summary-column[aria-label="${CSS.escape(focusedColumnLabel)}"]`;
+      (
+        this.typeSummaryContainer.querySelector<HTMLInputElement>(selector) ??
+        categoricalSummaryContainer.querySelector<HTMLInputElement>(selector)
+      )?.focus();
+    }
     this.updateStatisticsVisibility();
   }
 
@@ -2043,14 +1952,12 @@ export class AnnotationLayerView extends AccordionTab {
       this.updated = false;
       const { columnWidths } = this;
       columnWidths.length = 0;
-      const { headerControls, headerRow } = this;
+      const { headerRow } = this;
 
-      removeChildren(headerControls);
       removeChildren(headerRow);
 
       const TYPE_FIELD = "type";
       const showTypeColumn = this.layer.annotationListTypeColumnVisible.value;
-      headerControls.appendChild(this.makeColumnControls());
       if (showTypeColumn) {
         const symbolHeader = document.createElement("div");
         symbolHeader.classList.add("neuroglancer-annotation-type-header");
@@ -3443,7 +3350,6 @@ export function UserLayerWithAnnotationsMixin<
     annotationListShownColumns = new WatchableValue<string[]>([]);
     annotationListHiddenCoordinates = new WatchableValue<string[]>([]);
     annotationListTypeColumnVisible = new TrackableBoolean(true);
-    annotationListDescriptionsVisible = new TrackableBoolean(true);
     annotationListSortState = new WatchableValue<{
       propertyId: string;
       order: "asc" | "desc";
@@ -3475,9 +3381,6 @@ export function UserLayerWithAnnotationsMixin<
         this.specificationChanged.dispatch,
       );
       this.annotationListTypeColumnVisible.changed.add(
-        this.specificationChanged.dispatch,
-      );
-      this.annotationListDescriptionsVisible.changed.add(
         this.specificationChanged.dispatch,
       );
       this.annotationListSortState.changed.add(
@@ -4542,7 +4445,7 @@ export function makeAnnotationListElement(
       element.appendChild(propCell);
     }
   }
-  if (annotation.description && layer.annotationListDescriptionsVisible.value) {
+  if (annotation.description) {
     ++numRows;
     const description = document.createElement("div");
     description.classList.add("neuroglancer-annotation-description");

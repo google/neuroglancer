@@ -195,35 +195,6 @@
   gap: 4px;
 }
 
-.neuroglancer-annotation-filter-results .neuroglancer-property-summary-header {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  cursor: pointer;
-  font-weight: bold;
-  overflow-wrap: anywhere;
-  list-style: none;
-}
-
-.neuroglancer-annotation-filter-results
-  .neuroglancer-property-summary-header::-webkit-details-marker {
-  display: none;
-}
-
-.neuroglancer-annotation-filter-results
-  details
-  > .neuroglancer-property-summary-header::after {
-  content: "\25b8";
-  margin-left: auto;
-  flex: 0 0 auto;
-}
-
-.neuroglancer-annotation-filter-results
-  details[open]
-  > .neuroglancer-property-summary-header::after {
-  transform: rotate(90deg);
-}
-
 .neuroglancer-annotation-filter-results .neuroglancer-property-summary-type {
   flex: 0 0 auto;
 }
@@ -255,9 +226,7 @@
   white-space: nowrap;
 }
 
-.neuroglancer-annotation-filter-results .neuroglancer-property-summary-type,
-.neuroglancer-annotation-filter-results
-  .neuroglancer-property-summary-description {
+.neuroglancer-annotation-filter-results .neuroglancer-property-summary-type {
   color: #aaa;
   font-weight: normal;
 }
@@ -317,57 +286,10 @@
   justify-content: start;
 }
 
-.neuroglancer-annotation-column-controls {
-  display: flex;
-  align-items: center;
-  padding-bottom: 2px;
-}
-
 .neuroglancer-annotation-list-toolbar {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.neuroglancer-annotation-column-controls-container {
-  margin-left: auto;
-  flex: 0 0 auto;
-}
-
-.neuroglancer-annotation-column-dropdown {
-  position: absolute;
-  z-index: 1000;
-  min-width: 160px;
-  max-height: 300px;
-  overflow-y: auto;
-  border: 1px solid white;
-  background-color: #111;
-  color: white;
-  font: 13px sans-serif;
-}
-
-.neuroglancer-annotation-column-dropdown-header {
-  padding: 4px;
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.neuroglancer-annotation-column-dropdown-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-
-.neuroglancer-annotation-column-visibility {
-  flex: 0 0 auto;
-}
-
-.neuroglancer-annotation-column-dropdown-option:hover,
-.neuroglancer-annotation-column-dropdown-option:focus {
-  outline: none;
-  background-color: rgba(255, 255, 255, 0.1);
 }
 
 .neuroglancer-annotation-coordinate {

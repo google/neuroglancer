@@ -116,8 +116,6 @@ const ANNOTATION_LIST_HIDDEN_COORDINATES_KEY =
   "annotationListHiddenCoordinates";
 const ANNOTATION_LIST_TYPE_COLUMN_VISIBLE_KEY =
   "annotationListTypeColumnVisible";
-const ANNOTATION_LIST_DESCRIPTIONS_VISIBLE_KEY =
-  "annotationListDescriptionsVisible";
 const ANNOTATION_LIST_SORT_KEY = "annotationListSort";
 const ANNOTATION_LIST_QUERY_KEY = "annotationListQuery";
 const ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY =
@@ -576,9 +574,6 @@ export class AnnotationUserLayer extends Base {
     this.annotationListTypeColumnVisible.restoreState(
       specification[ANNOTATION_LIST_TYPE_COLUMN_VISIBLE_KEY],
     );
-    this.annotationListDescriptionsVisible.restoreState(
-      specification[ANNOTATION_LIST_DESCRIPTIONS_VISIBLE_KEY],
-    );
     this.annotationListHideDerivedProperties.restoreState(
       specification[ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY],
     );
@@ -901,8 +896,6 @@ export class AnnotationUserLayer extends Base {
     }
     x[ANNOTATION_LIST_TYPE_COLUMN_VISIBLE_KEY] =
       this.annotationListTypeColumnVisible.toJSON();
-    x[ANNOTATION_LIST_DESCRIPTIONS_VISIBLE_KEY] =
-      this.annotationListDescriptionsVisible.toJSON();
     x[ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY] =
       this.annotationListHideDerivedProperties.toJSON();
     x[ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY] =

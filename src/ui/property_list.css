@@ -93,3 +93,57 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.neuroglancer-property-summary-header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+summary.neuroglancer-property-summary-header {
+  cursor: pointer;
+  list-style: none;
+}
+
+.neuroglancer-property-summary-header::-webkit-details-marker {
+  display: none;
+}
+
+summary.neuroglancer-property-summary-header::after {
+  content: "\25b8";
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+details[open] > summary.neuroglancer-property-summary-header::after {
+  transform: rotate(90deg);
+}
+
+.neuroglancer-property-summary-header > .neuroglancer-property-summary-column {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.neuroglancer-property-summary-header
+  > .neuroglancer-property-summary-column:not(
+    .neuroglancer-property-summary-column
+      + .neuroglancer-property-summary-column
+  ) {
+  margin-left: auto;
+}
+
+summary.neuroglancer-property-summary-header:has(
+    .neuroglancer-property-summary-column
+  )::after {
+  margin-left: 0;
+}
+.neuroglancer-property-summary-description {
+  color: #aaa;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+details > .neuroglancer-property-summary-description {
+  margin: 4px 8px;
+}

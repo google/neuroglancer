@@ -114,7 +114,9 @@ export interface NumericalSummaryQueryResult {
 
 export interface NumericalPropertiesSummaryOptions {
   propertyLabelPosition?: "inline" | "above";
-  showColumnToggle?: boolean;
+  getColumnControls?: (
+    property: NumericalSummaryProperty,
+  ) => PropertyColumnControl[];
   showSortControl?: boolean;
   showPropertyTypes?: boolean;
   expandableProperties?: boolean;
@@ -166,11 +168,31 @@ export interface IncludeExcludeChipGroup {
   hidden?: boolean;
   open?: boolean;
   onToggle?: (open: boolean) => void;
+  columnControls?: PropertyColumnControl[];
+}
+
+export interface PropertyColumnControl {
+  label: string;
+  isVisible: () => boolean;
+  setVisible: (visible: boolean) => void;
+}
+
+export function createPropertyColumnCheckbox(control: PropertyColumnControl) {
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.classList.add("neuroglancer-property-summary-column");
+  checkbox.title = `Show ${control.label} column`;
+  checkbox.setAttribute("aria-label", checkbox.title);
+  checkbox.checked = control.isVisible();
+  checkbox.addEventListener("click", (event) => event.stopPropagation());
+  checkbox.addEventListener("change", () =>
+    control.setVisible(checkbox.checked),
+  );
+  return checkbox;
 }
 
 function createPropertySummaryHeader(
   id: string,
-  description?: string,
   typeLabel?: string,
   expandable = true,
   optionCount?: number,
@@ -193,15 +215,17 @@ function createPropertySummaryHeader(
     count.textContent = `(${optionCount})`;
     header.appendChild(count);
   }
-  if (description) {
-    const descriptionElement = document.createElement("span");
-    descriptionElement.classList.add(
-      "neuroglancer-property-summary-description",
-    );
-    descriptionElement.textContent = ` ${description}`;
-    header.appendChild(descriptionElement);
-  }
   return header;
+}
+
+function createPropertySummaryDescription(
+  description: string,
+  tagName: "div" | "span" = "div",
+) {
+  const element = document.createElement(tagName);
+  element.classList.add("neuroglancer-property-summary-description");
+  element.textContent = description;
+  return element;
 }
 
 // --- Private helpers ----------------------------------------------------------
@@ -223,7 +247,7 @@ interface NumericalPropertySummaryWidget {
   plotImg: HTMLImageElement;
   propertyHistogram: NumericalPropertyHistogram | undefined;
   bounds: RangeAndWindowIntervals;
-  columnCheckbox: HTMLInputElement | undefined;
+  updateColumnCheckboxes: () => void;
   sortIcon: HTMLElement;
   resetButton: HTMLButtonElement;
   displayUnit: DisplayUnit | undefined;
@@ -632,25 +656,27 @@ export class NumericalPropertiesSummary extends RefCounted {
         range: property.bounds,
       });
     });
-    let columnCheckbox: HTMLInputElement | undefined;
-    if (this.options.showColumnToggle !== false) {
-      columnCheckbox = document.createElement("input");
-      columnCheckbox.type = "checkbox";
-      if (property.columnToggleable === false) {
-        columnCheckbox.style.visibility = "hidden";
-      }
-      columnCheckbox.addEventListener("click", () => {
-        if (
-          !propertySummary.applicable ||
-          property.columnToggleable === false
-        ) {
-          return;
-        }
-        const q = this.queryResult.value?.query;
-        if (q === undefined) return;
-        toggleIncludeColumn(q, this.setQuery, property.id);
-      });
-    }
+    const columnControls =
+      this.options.getColumnControls?.(property) ??
+      (property.columnToggleable === false
+        ? []
+        : [
+            {
+              label: property.id,
+              isVisible: () =>
+                queryIncludesColumn(this.queryResult.value?.query, property.id),
+              setVisible: (visible: boolean) => {
+                const query = this.queryResult.value?.query;
+                if (
+                  query !== undefined &&
+                  queryIncludesColumn(query, property.id) !== visible
+                ) {
+                  toggleIncludeColumn(query, this.setQuery, property.id);
+                }
+              },
+            },
+          ]);
+    const columnCheckboxes = columnControls.map(createPropertyColumnCheckbox);
     const makeBoundElements = (
       boundType: "window" | "range",
     ): NumericalBoundElements => {
@@ -717,8 +743,8 @@ export class NumericalPropertiesSummary extends RefCounted {
         spacers[1].classList.add(
           "neuroglancer-segment-query-result-numerical-plot-bound-constraint-spacer",
         );
-        if (columnCheckbox !== undefined) {
-          spacers[1].appendChild(columnCheckbox);
+        if (!this.options.expandableProperties) {
+          spacers[1].append(...columnCheckboxes);
         }
         if (
           !this.options.expandableProperties &&
@@ -758,8 +784,10 @@ export class NumericalPropertiesSummary extends RefCounted {
       window: makeBoundElements("window"),
     };
     if (
-      !this.options.expandableProperties &&
-      this.options.propertyLabelPosition === "above"
+      (!this.options.expandableProperties &&
+        this.options.propertyLabelPosition === "above") ||
+      (this.options.expandableProperties &&
+        this.options.showSortControl !== false)
     ) {
       propertyLabel.classList.add(
         "neuroglancer-segment-query-result-numerical-plot-label-above",
@@ -778,16 +806,18 @@ export class NumericalPropertiesSummary extends RefCounted {
       details.addEventListener("toggle", () =>
         this.options.onPropertyToggle?.(property.id, details.open),
       );
-      details.append(
-        createPropertySummaryHeader(
-          property.id,
-          property.description,
-          this.options.showPropertyTypes === false
-            ? undefined
-            : DataType[property.dataType].toLowerCase(),
-        ),
-        plotContainer,
+      const header = createPropertySummaryHeader(
+        property.id,
+        this.options.showPropertyTypes === false
+          ? undefined
+          : DataType[property.dataType].toLowerCase(),
       );
+      header.append(...columnCheckboxes);
+      details.append(header);
+      if (property.description) {
+        details.append(createPropertySummaryDescription(property.description));
+      }
+      details.append(plotContainer);
       element = details;
     }
     const propertySummary: NumericalPropertySummaryWidget = {
@@ -801,7 +831,11 @@ export class NumericalPropertiesSummary extends RefCounted {
         range: [NaN, NaN],
       },
       propertyHistogram: undefined,
-      columnCheckbox,
+      updateColumnCheckboxes: () => {
+        columnCheckboxes.forEach((checkbox, index) => {
+          checkbox.checked = columnControls[index].isVisible();
+        });
+      },
       sortIcon,
       resetButton,
       displayUnit: undefined,
@@ -844,10 +878,6 @@ export class NumericalPropertiesSummary extends RefCounted {
     summary.applicable = applicable;
     summary.element.style.display =
       applicable || this.options.retainUnavailableProperties ? "" : "none";
-    summary.element.setAttribute("aria-disabled", `${!applicable}`);
-    if (summary.columnCheckbox !== undefined) {
-      summary.columnCheckbox.disabled = !applicable;
-    }
     for (const boundType of ["range", "window"] as const) {
       for (const input of summary.boundElements[boundType].inputs) {
         input.disabled = !applicable;
@@ -859,18 +889,7 @@ export class NumericalPropertiesSummary extends RefCounted {
         (constraint) => constraint.fieldId === property.id,
       ) ?? false,
     );
-    if (summary.columnCheckbox !== undefined) {
-      const isIncluded =
-        property.columnToggleable === false ||
-        queryIncludesColumn(query, property.id);
-      summary.columnCheckbox.checked = isIncluded;
-      summary.columnCheckbox.title =
-        property.columnToggleable === false
-          ? ""
-          : isIncluded
-            ? "Remove column from result table"
-            : "Add column to result table";
-    }
+    summary.updateColumnCheckboxes();
     updateColumnSortIcon(query, summary.sortIcon, property.id);
     if (
       summary.propertyHistogram === propertyHistogram &&
@@ -1163,7 +1182,9 @@ export function renderCategoricalPropertiesSummary(options: {
         showLabel: !group.boolean,
         showCount: !group.boolean,
       });
-      if (groupChips === undefined) continue;
+      const checkboxes =
+        group.columnControls?.map(createPropertyColumnCheckbox) ?? [];
+      if (groupChips === undefined && checkboxes.length === 0) continue;
       if (group.boolean) {
         const row = document.createElement("div");
         row.classList.add(
@@ -1175,13 +1196,20 @@ export function renderCategoricalPropertiesSummary(options: {
         row.dataset.hidden = String(group.hidden ?? false);
         const header = createPropertySummaryHeader(
           group.label,
-          group.description,
           group.typeLabel,
           false,
         );
-        header
-          .querySelector(".neuroglancer-property-summary-name")!
-          .after(groupChips);
+        if (groupChips !== undefined) {
+          header
+            .querySelector(".neuroglancer-property-summary-name")!
+            .after(groupChips);
+        }
+        if (group.description) {
+          header.append(
+            createPropertySummaryDescription(group.description, "span"),
+          );
+        }
+        header.append(...checkboxes);
         const count = document.createElement("span");
         count.classList.add("neuroglancer-property-summary-boolean-count");
         const chip = group.chips[0];
@@ -1190,7 +1218,7 @@ export function renderCategoricalPropertiesSummary(options: {
         groupsElement.appendChild(row);
         continue;
       }
-      groupChips.classList.add(
+      groupChips?.classList.add(
         "neuroglancer-property-list-categorical-property-options",
       );
       const groupElement = document.createElement("details");
@@ -1205,16 +1233,20 @@ export function renderCategoricalPropertiesSummary(options: {
       groupElement.addEventListener("toggle", () =>
         group.onToggle?.(groupElement.open),
       );
-      groupElement.append(
-        createPropertySummaryHeader(
-          group.label,
-          group.description,
-          group.typeLabel,
-          true,
-          group.optionCount,
-        ),
-        groupChips,
+      const header = createPropertySummaryHeader(
+        group.label,
+        group.typeLabel,
+        true,
+        group.optionCount,
       );
+      header.append(...checkboxes);
+      groupElement.append(header);
+      if (group.description) {
+        groupElement.append(
+          createPropertySummaryDescription(group.description),
+        );
+      }
+      if (groupChips !== undefined) groupElement.append(groupChips);
       groupsElement.appendChild(groupElement);
     }
     if (groupsElement.childElementCount === 0) return undefined;

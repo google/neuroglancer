@@ -186,11 +186,7 @@ describe("resolvePropertyQuery", () => {
       includeColumns: [],
       categories: [] as string[],
     }),
-    resolveSortField: (clause: {
-      field: string;
-      begin: number;
-      end: number;
-    }) =>
+    resolveSortField: (clause: { field: string; begin: number; end: number }) =>
       clause.field === "score"
         ? ({ value: "score" } as const)
         : ({
