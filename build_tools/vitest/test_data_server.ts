@@ -34,11 +34,12 @@ export async function startTestDataServer(
   ).server;
   // Don't block node from exiting.
   server.unref();
+  const host = "127.0.0.1";
   const serverUrl = await new Promise<string>((resolve, reject) => {
     server.on("error", reject);
-    server.listen(0, "localhost", () => {
+    server.listen(0, host, () => {
       const port = (server.address() as AddressInfo).port;
-      resolve(`http://localhost:${port}/`);
+      resolve(`http://${host}:${port}/`);
     });
   });
   console.log(`Serving ${rootDirectory} at ${serverUrl}`);
