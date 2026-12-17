@@ -273,11 +273,60 @@ function visitTransformedAnnotationGeometry(
   );
 }
 
+export interface PolylineFold {
+  readonly expanded: boolean;
+  toggle(): void;
+}
+
+function visitListedGeometry(
+  annotation: Annotation,
+  chunkTransform: ChunkTransformParameters,
+  fold: PolylineFold | undefined,
+  visitPoint: (layerPosition: Float32Array, isVector: boolean) => void,
+): HTMLElement | undefined {
+  const points =
+    annotation.type === AnnotationType.POLYLINE ? annotation.points : [];
+  if (fold === undefined || points.length <= 2) {
+    visitTransformedAnnotationGeometry(annotation, chunkTransform, visitPoint);
+    return undefined;
+  }
+  const lastIndex = points.length - 1;
+  let index = 0;
+  visitTransformedAnnotationGeometry(
+    annotation,
+    chunkTransform,
+    (layerPosition, isVector) => {
+      const i = index++;
+      if (fold.expanded || i === 0 || i === lastIndex) {
+        visitPoint(layerPosition, isVector);
+      }
+    },
+  );
+  return makePolylineFoldRow(lastIndex - 1, fold);
+}
+
+function makePolylineFoldRow(
+  foldablePointCount: number,
+  fold: PolylineFold,
+): HTMLElement {
+  const row = document.createElement("div");
+  row.classList.add("neuroglancer-annotation-polyline-fold");
+  row.textContent = fold.expanded
+    ? "Show fewer points"
+    : `+${foldablePointCount} hidden ${foldablePointCount === 1 ? "point" : "points"}`;
+  row.addEventListener("click", (event) => {
+    event.stopPropagation();
+    fold.toggle();
+  });
+  return row;
+}
+
 interface AnnotationLayerViewAttachedState {
   refCounted: RefCounted;
   annotations: Annotation[];
   idToIndex: Map<AnnotationId, number>;
   listOffset: number;
+  expandedPolylineIds: Set<AnnotationId>;
 }
 
 export class AnnotationLayerView extends AccordionTab {
@@ -365,6 +414,7 @@ export class AnnotationLayerView extends AccordionTab {
         annotations: [],
         idToIndex: new Map(),
         listOffset: 0,
+        expandedPolylineIds: new Set(),
       });
     }
     this.attachedAnnotationStates = newAttachedAnnotationStates;
@@ -878,6 +928,7 @@ export class AnnotationLayerView extends AccordionTab {
       gridTemplate,
       globalDimensionIndices,
       localDimensionIndices,
+      this.makePolylineFold(annotation, state),
     );
     for (const [column, width] of elementColumnWidths.entries()) {
       this.setColumnWidth(column, width);
@@ -890,7 +941,39 @@ export class AnnotationLayerView extends AccordionTab {
     ) {
       element.classList.add("neuroglancer-annotation-selected");
     }
+    if (
+      this.previousHoverAnnotationLayerState === state &&
+      this.previousHoverId === annotation.id
+    ) {
+      element.classList.add("neuroglancer-annotation-hover");
+    }
     return element;
+  }
+
+  private makePolylineFold(
+    annotation: Annotation,
+    state: AnnotationLayerState,
+  ): PolylineFold {
+    const info = this.attachedAnnotationStates.get(state)!;
+    const { id } = annotation;
+    return {
+      expanded: info.expandedPolylineIds.has(id),
+      toggle: () => {
+        if (!info.expandedPolylineIds.delete(id)) {
+          info.expandedPolylineIds.add(id);
+        }
+        const index = info.idToIndex.get(id);
+        if (index === undefined) return;
+        // Not updateAnnotationElement: it scrolls a pinned selection into view.
+        this.virtualListSource.changed!.dispatch([
+          {
+            retainCount: info.listOffset + index,
+            deleteCount: 1,
+            insertCount: 1,
+          },
+        ]);
+      },
+    };
   }
 
   private setColumnWidth(column: number, width: number) {
@@ -2312,47 +2395,74 @@ export function UserLayerWithAnnotationsMixin<
                     dimElement.style.gridColumn = `dim ${i + 1}`;
                     positionGrid.appendChild(dimElement);
                   }
-                  visitTransformedAnnotationGeometry(
-                    annotation,
-                    chunkTransform as ChunkTransformParameters,
-                    (layerPosition, isVector) => {
-                      const copyButton = makeCopyButton({
-                        title: "Copy position",
-                        onClick: () => {
-                          setClipboard(
-                            layerPosition.map((x) => Math.floor(x)).join(", "),
-                          );
-                        },
-                      });
-                      copyButton.style.gridColumn = "copy";
-                      positionGrid.appendChild(copyButton);
-                      for (let layerDim = 0; layerDim < layerRank; ++layerDim) {
-                        const coordElement = document.createElement("div");
-                        coordElement.classList.add(
-                          "neuroglancer-selected-annotation-details-position-coord",
-                        );
-                        coordElement.style.gridColumn = `coord ${layerDim + 1}`;
-                        coordElement.textContent = Math.floor(
-                          layerPosition[layerDim],
-                        ).toString();
-                        positionGrid.appendChild(coordElement);
-                      }
-                      if (!isVector) {
-                        const moveButton = makeMoveToButton({
-                          title: "Move to position",
+                  const pointRows = document.createElement("div");
+                  pointRows.style.display = "contents";
+                  positionGrid.appendChild(pointRows);
+                  let expanded = false;
+                  const fold: PolylineFold = {
+                    get expanded() {
+                      return expanded;
+                    },
+                    toggle: () => {
+                      expanded = !expanded;
+                      renderPointRows();
+                    },
+                  };
+                  const renderPointRows = () => {
+                    removeChildren(pointRows);
+                    const foldRow = visitListedGeometry(
+                      annotation,
+                      chunkTransform as ChunkTransformParameters,
+                      fold,
+                      (layerPosition, isVector) => {
+                        const copyButton = makeCopyButton({
+                          title: "Copy position",
                           onClick: () => {
-                            setLayerPosition(
-                              this,
-                              chunkTransform,
-                              layerPosition,
+                            setClipboard(
+                              layerPosition
+                                .map((x) => Math.floor(x))
+                                .join(", "),
                             );
                           },
                         });
-                        moveButton.style.gridColumn = "move";
-                        positionGrid.appendChild(moveButton);
-                      }
-                    },
-                  );
+                        copyButton.style.gridColumn = "copy";
+                        pointRows.appendChild(copyButton);
+                        for (
+                          let layerDim = 0;
+                          layerDim < layerRank;
+                          ++layerDim
+                        ) {
+                          const coordElement = document.createElement("div");
+                          coordElement.classList.add(
+                            "neuroglancer-selected-annotation-details-position-coord",
+                          );
+                          coordElement.style.gridColumn = `coord ${layerDim + 1}`;
+                          coordElement.textContent = Math.floor(
+                            layerPosition[layerDim],
+                          ).toString();
+                          pointRows.appendChild(coordElement);
+                        }
+                        if (!isVector) {
+                          const moveButton = makeMoveToButton({
+                            title: "Move to position",
+                            onClick: () => {
+                              setLayerPosition(
+                                this,
+                                chunkTransform,
+                                layerPosition,
+                              );
+                            },
+                          });
+                          moveButton.style.gridColumn = "move";
+                          pointRows.appendChild(moveButton);
+                        }
+                      },
+                    );
+                    if (foldRow === undefined) return;
+                    foldRow.style.gridColumn = "copy / -1";
+                    pointRows.appendChild(foldRow);
+                  };
+                  renderPointRows();
                 }
 
                 if (!annotationLayer.source.readonly) {
@@ -2851,6 +2961,7 @@ export function makeAnnotationListElement(
   gridTemplate: string,
   globalDimensionIndices: number[],
   localDimensionIndices: number[],
+  polylineFold?: PolylineFold,
 ): [HTMLDivElement, number[]] {
   const chunkTransform = state.chunkTransform.value as ChunkTransformParameters;
   const element = document.createElement("div");
@@ -2887,9 +2998,10 @@ export function makeAnnotationListElement(
 
   const columnWidths: number[] = [];
   let numRows = 0;
-  visitTransformedAnnotationGeometry(
+  const foldRow = visitListedGeometry(
     annotation,
     chunkTransform,
+    polylineFold,
     (layerPosition, isVector) => {
       isVector;
       ++numRows;
@@ -2928,6 +3040,11 @@ export function makeAnnotationListElement(
       maybeAddDeleteButton();
     },
   );
+  if (foldRow !== undefined) {
+    ++numRows;
+    foldRow.style.gridColumn = "dim 1 / -1";
+    element.appendChild(foldRow);
+  }
   if (annotation.description) {
     ++numRows;
     const description = document.createElement("div");
