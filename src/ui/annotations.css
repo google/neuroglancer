@@ -241,6 +241,11 @@
   grid-template-columns: [tree] 12px [include] min-content [exclude] min-content [tag] 1fr [count] min-content;
 }
 
+.neuroglancer-property-list-categorical-tree-options
+  .neuroglancer-segment-query-result-tag-name::before {
+  content: none;
+}
+
 .neuroglancer-property-list-categorical-tree-connector {
   position: relative;
   grid-column: tree;

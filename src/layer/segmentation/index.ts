@@ -114,7 +114,10 @@ import {
   WatchableValue,
 } from "#src/trackable_value.js";
 import { UserLayerWithAnnotationsMixin } from "#src/ui/annotations.js";
-import { SegmentDisplayTab } from "#src/ui/segment_list.js";
+import {
+  SEGMENT_FILTER_SECTION_JSON_KEY,
+  SegmentDisplayTab,
+} from "#src/ui/segment_list.js";
 import { registerSegmentSelectTools } from "#src/ui/segment_select_tools.js";
 import { registerSegmentSplitMergeTools } from "#src/ui/segment_split_merge_tools.js";
 import { DisplayOptionsTab } from "#src/ui/segmentation_display_options_tab.js";
@@ -931,6 +934,16 @@ export class SegmentationUserLayer extends Base {
   anchorSegment = new TrackableValue<bigint | undefined>(undefined, (x) =>
     x === undefined ? undefined : parseUint64(x),
   );
+
+  segmentAccordionState = this.accordions.add("segments", {
+    sections: [
+      {
+        jsonKey: SEGMENT_FILTER_SECTION_JSON_KEY,
+        displayName: "Filter",
+        defaultExpanded: true,
+      },
+    ],
+  });
 
   renderingAccordionState = this.accordions.add("rendering", {
     sections: [

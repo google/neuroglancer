@@ -146,6 +146,7 @@ export interface PropertyQueryDomainResolver<
     clause: PropertyQueryCategoricalClause,
     context: PropertyQueryResolverContext,
   ) => void;
+  isCategoricalAssignmentField?: (field: string) => boolean;
   defaultSort: ResolvedPropertyQuerySort;
   regexpFlags?: string;
   textUnavailableError?: string;
@@ -171,8 +172,12 @@ export function tokenizePropertyQuery(text: string): PropertyQueryToken[] {
 const comparisonPattern = /^([a-zA-Z][a-zA-Z0-9_]*)(<=|>=|<|>|=)(-?[0-9.].*)$/;
 const categoricalPattern = /^(-?)#([a-zA-Z][a-zA-Z0-9_]*)(?:=(.*))?$/;
 const enumPattern = /^(-?)([a-zA-Z][a-zA-Z0-9_]*)=#(.*)$/;
+const assignmentPattern = /^(-?)([a-zA-Z][a-zA-Z0-9_]*)=(.*)$/;
 
-export function parsePropertyQuerySyntax(text: string): ParsedPropertyQuery {
+export function parsePropertyQuerySyntax(
+  text: string,
+  isCategoricalAssignmentField?: (field: string) => boolean,
+): ParsedPropertyQuery {
   const clauses: PropertyQueryClause[] = [];
   const errors: PropertyQuerySyntaxError[] = [];
   for (const token of tokenizePropertyQuery(text)) {
@@ -214,10 +219,24 @@ export function parsePropertyQuerySyntax(text: string): ParsedPropertyQuery {
       });
       continue;
     }
-    const categoricalMatch =
-      text.match(enumPattern) ?? text.match(categoricalPattern);
+    const comparisonMatch = text.match(comparisonPattern);
+    let categoricalMatch: RegExpMatchArray | null;
+    if (isCategoricalAssignmentField === undefined) {
+      categoricalMatch =
+        text.match(enumPattern) ?? text.match(categoricalPattern);
+    } else {
+      categoricalMatch = text.match(assignmentPattern);
+      if (
+        comparisonMatch !== null &&
+        !isCategoricalAssignmentField(comparisonMatch[1])
+      ) {
+        categoricalMatch = null;
+      }
+    }
     if (categoricalMatch !== null) {
-      const values = categoricalMatch[3]?.split("|#") ?? [undefined];
+      const values = categoricalMatch[3]?.split(
+        isCategoricalAssignmentField ? "|" : "|#",
+      ) ?? [undefined];
       for (const value of values) {
         clauses.push({
           type: "categorical",
@@ -231,7 +250,6 @@ export function parsePropertyQuerySyntax(text: string): ParsedPropertyQuery {
       }
       continue;
     }
-    const comparisonMatch = text.match(comparisonPattern);
     if (comparisonMatch !== null) {
       clauses.push({
         type: "comparison",
@@ -316,7 +334,10 @@ export function resolvePropertyQuery<Query extends ResolvedPropertyQueryBase>(
   resolver: PropertyQueryDomainResolver<Query>,
 ): Query | { errors: PropertyQuerySyntaxError[] } {
   const query = resolver.createQuery();
-  const syntax = parsePropertyQuerySyntax(text);
+  const syntax = parsePropertyQuerySyntax(
+    text,
+    resolver.isCategoricalAssignmentField,
+  );
   const errors = [...syntax.errors];
   const context = { errors };
 

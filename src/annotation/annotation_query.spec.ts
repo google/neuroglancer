@@ -236,53 +236,56 @@ describe("parseAnnotationQuery", () => {
     expect(q.numericalConstraints[0].bounds[1]).toBeCloseTo(0.9);
   });
 
-  it.each(["status=#active", "#status=active"])(
-    "parses enum include %s",
-    (text) => {
-      const q = parseAnnotationQuery(schema, text) as any;
-      expect(q.enumConstraints[0].fieldId).toBe("status");
-      expect(q.enumConstraints[0].include).toEqual([1]);
-    },
-  );
+  it.each(["status=active", "status=1"])("parses enum include %s", (text) => {
+    const q = parseAnnotationQuery(schema, text) as any;
+    expect(q.enumConstraints[0].fieldId).toBe("status");
+    expect(q.enumConstraints[0].include).toEqual([1]);
+  });
 
   it.each(["", "-"])("parses grouped enum values with prefix %s", (prefix) => {
     const query = parseAnnotationQuery(
       schema,
-      `${prefix}status=#pending|#active`,
+      `${prefix}status=pending|active`,
     ) as any;
     expect(
       query.enumConstraints[0][prefix === "" ? "include" : "exclude"],
     ).toEqual([0, 1]);
   });
 
-  it.each(["status=#active|#", "status=#|#active"])(
+  it.each(["status=active|", "status=|active"])(
     "rejects an empty enum alternative in %s",
     (text) => {
       expect(parseAnnotationQuery(schema, text)).toHaveProperty("errors");
     },
   );
 
-  it.each(["-status=#DONE", "-#status=DONE"])(
-    "parses enum exclude %s",
-    (text) => {
-      const q = parseAnnotationQuery(schema, text) as any;
-      expect(q.enumConstraints[0].exclude).toEqual([2]);
-    },
-  );
+  it.each(["-status=DONE", "-status=2"])("parses enum exclude %s", (text) => {
+    const q = parseAnnotationQuery(schema, text) as any;
+    expect(q.enumConstraints[0].exclude).toEqual([2]);
+  });
 
   it("parses bool require-true", () => {
-    const q = parseAnnotationQuery(schema, "#verified") as any;
+    const q = parseAnnotationQuery(schema, "verified=true") as any;
     expect(q.boolConstraints[0]).toEqual({ fieldId: "verified", value: true });
   });
 
   it("rejects an enum filter with no option", () => {
-    const result = parseAnnotationQuery(schema, "status=#");
+    const result = parseAnnotationQuery(schema, "status=");
     expect("errors" in result).toBe(true);
   });
 
   it("parses bool require-false", () => {
-    const q = parseAnnotationQuery(schema, "-#verified") as any;
+    const q = parseAnnotationQuery(schema, "verified=false") as any;
     expect(q.boolConstraints[0]).toEqual({ fieldId: "verified", value: false });
+  });
+
+  it.each([
+    "verified=1",
+    "verified=yes",
+    "verified=true|false",
+    "-verified=true",
+  ])("rejects invalid boolean assignment %s", (text) => {
+    expect(parseAnnotationQuery(schema, text)).toHaveProperty("errors");
   });
 
   it("returns error for unknown field in sort", () => {
@@ -296,7 +299,7 @@ describe("parseAnnotationQuery", () => {
   });
 
   it("returns error for unknown enum property", () => {
-    const result = parseAnnotationQuery(schema, "#nonexistent=val");
+    const result = parseAnnotationQuery(schema, "nonexistent=val");
     expect("errors" in result).toBe(true);
   });
 
@@ -354,14 +357,14 @@ describe("executeAnnotationQuery", () => {
   });
 
   it("filters by enum include", () => {
-    const q = parseAnnotationQuery(schema, "#status=pending") as any;
+    const q = parseAnnotationQuery(schema, "status=pending") as any;
     const result = executeAnnotationQuery(items, q);
     // apple(status=0=pending) and apricot(status=0=pending) → 2
     expect(result.count).toBe(2);
   });
 
   it("filters by enum exclude", () => {
-    const q = parseAnnotationQuery(schema, "-#status=pending") as any;
+    const q = parseAnnotationQuery(schema, "-status=pending") as any;
     const result = executeAnnotationQuery(items, q);
     // banana(1) and cherry(2) → 2
     expect(result.count).toBe(2);
@@ -370,7 +373,7 @@ describe("executeAnnotationQuery", () => {
   it("matches multiple included values of one enum with OR", () => {
     const query = parseAnnotationQuery(
       schema,
-      "status=#pending status=#active",
+      "status=pending status=active",
     ) as any;
     const result = executeAnnotationQuery(items, query);
     expect(Array.from(result.indices!)).toEqual([0, 1, 3]);
@@ -379,21 +382,21 @@ describe("executeAnnotationQuery", () => {
   it("combines enum OR selections with other filters", () => {
     const query = parseAnnotationQuery(
       schema,
-      "status=#pending status=#active #verified score>=0.6",
+      "status=pending status=active verified=true score>=0.6",
     ) as any;
     const result = executeAnnotationQuery(items, query);
     expect(Array.from(result.indices!)).toEqual([0]);
   });
 
   it("filters by bool true", () => {
-    const q = parseAnnotationQuery(schema, "#verified") as any;
+    const q = parseAnnotationQuery(schema, "verified=true") as any;
     const result = executeAnnotationQuery(items, q);
     // apple and cherry → 2
     expect(result.count).toBe(2);
   });
 
   it("filters by bool false", () => {
-    const q = parseAnnotationQuery(schema, "-#verified") as any;
+    const q = parseAnnotationQuery(schema, "verified=false") as any;
     const result = executeAnnotationQuery(items, q);
     // banana and apricot → 2
     expect(result.count).toBe(2);
@@ -459,13 +462,13 @@ describe("executeAnnotationQuery", () => {
   });
 
   it("computes enumStats", () => {
-    const q = parseAnnotationQuery(schema, "#status=pending") as any;
+    const q = parseAnnotationQuery(schema, "status=pending") as any;
     const result = executeAnnotationQuery(items, q);
     expect(result.enumStats.get("status")?.get(0)).toBe(2); // 2 pending items
   });
 
   it("computes boolStats", () => {
-    const q = parseAnnotationQuery(schema, "#verified") as any;
+    const q = parseAnnotationQuery(schema, "verified=true") as any;
     const result = executeAnnotationQuery(items, q);
     expect(result.boolStats.get("verified")?.trueCount).toBe(2);
     expect(result.boolStats.get("verified")?.falseCount).toBe(0);
@@ -489,7 +492,7 @@ describe("unparseAnnotationQuery", () => {
   });
 
   it("round-trips enum constraint", () => {
-    const q = parseAnnotationQuery(schema, "#status=active") as any;
+    const q = parseAnnotationQuery(schema, "status=active") as any;
     const reparsed = parseAnnotationQuery(
       schema,
       unparseAnnotationQuery(q),
@@ -500,7 +503,7 @@ describe("unparseAnnotationQuery", () => {
   it("compacts repeated enum clauses and round-trips grouped OR selections", () => {
     const query = parseAnnotationQuery(
       schema,
-      "status=#pending status=#active -status=#done",
+      "status=pending status=active -status=done",
     ) as any;
     const text = unparseAnnotationQuery(
       query,
@@ -517,7 +520,7 @@ describe("unparseAnnotationQuery", () => {
         ],
       ]),
     );
-    expect(text).toBe("status=#pending|#active -status=#done");
+    expect(text).toBe("status=pending|active -status=done");
     const reparsed = parseAnnotationQuery(schema, text) as any;
     expect(reparsed.enumConstraints).toEqual(query.enumConstraints);
     const items = makeItems([
@@ -532,7 +535,7 @@ describe("unparseAnnotationQuery", () => {
   });
 
   it("serializes enum constraints with schema labels", () => {
-    const q = parseAnnotationQuery(schema, "#status=active") as any;
+    const q = parseAnnotationQuery(schema, "status=active") as any;
     expect(
       unparseAnnotationQuery(
         q,
@@ -540,11 +543,11 @@ describe("unparseAnnotationQuery", () => {
         undefined,
         new Map([["status", new Map<number, string>([[1, "active"]])]]),
       ),
-    ).toBe("status=#active");
+    ).toBe("status=active");
   });
 
   it("round-trips bool constraint", () => {
-    const q = parseAnnotationQuery(schema, "-#verified") as any;
+    const q = parseAnnotationQuery(schema, "verified=false") as any;
     const reparsed = parseAnnotationQuery(
       schema,
       unparseAnnotationQuery(q),
@@ -555,10 +558,10 @@ describe("unparseAnnotationQuery", () => {
   it("serializes mixed clauses in canonical syntax", () => {
     const q = parseAnnotationQuery(
       schema,
-      "<score |count score>=0.5 #status=active -#verified /foo/",
+      "<score |count score>=0.5 status=active verified=false /foo/",
     ) as any;
     expect(unparseAnnotationQuery(q, new Map([["score", [0, 1]]]))).toBe(
-      "<score |count score>=0.5 status=#1 -#verified /foo/",
+      "<score |count score>=0.5 status=1 verified=false /foo/",
     );
   });
 

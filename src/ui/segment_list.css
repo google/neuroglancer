@@ -30,6 +30,16 @@
   flex-direction: column;
 }
 
+.neuroglancer-segment-filter-results {
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.neuroglancer-segment-filter-results .neuroglancer-property-list-statistics {
+  max-height: none;
+  overflow: visible;
+}
+
 .neuroglancer-segment-query-errors {
   margin: 0px;
   list-style-type: none;

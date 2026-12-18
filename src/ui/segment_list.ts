@@ -85,11 +85,11 @@ import {
 } from "#src/util/keyboard_bindings.js";
 import { MouseEventBinder } from "#src/util/mouse_bindings.js";
 import { NullarySignal, Signal } from "#src/util/signal.js";
+import { AccordionTab } from "#src/widget/accordion.js";
 import { makeCopyButton } from "#src/widget/copy_button.js";
 import { DependentViewWidget } from "#src/widget/dependent_view_widget.js";
 import { makeEyeButton } from "#src/widget/eye_button.js";
 import { makeStarButton } from "#src/widget/star_button.js";
-import { Tab } from "#src/widget/tab_view.js";
 import type { VirtualListSource } from "#src/widget/virtual_list.js";
 import { VirtualList } from "#src/widget/virtual_list.js";
 
@@ -618,6 +618,7 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
     segmentQuery: WatchableValueInterface<string>,
     queryElement: HTMLInputElement,
     private debouncedUpdateQueryModel: DebouncedFunc<() => void>,
+    filterResults: HTMLElement,
   ) {
     super(listSource, group);
     const setQuery = (newQuery: ExplicitIdQuery | FilterQuery) => {
@@ -632,8 +633,7 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
     const queryStatisticsContainer = queryStatistics.content;
     const queryErrors = document.createElement("ul");
     queryErrors.classList.add("neuroglancer-segment-query-errors");
-    // push them in front of the base list elements
-    this.element.prepend(
+    filterResults.append(
       queryErrors,
       queryStatistics.root,
       queryStatistics.separator,
@@ -829,12 +829,15 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
   }
 }
 
-export class SegmentDisplayTab extends Tab {
+export const SEGMENT_FILTER_SECTION_JSON_KEY = "filterExpanded";
+
+export class SegmentDisplayTab extends AccordionTab {
   constructor(public layer: SegmentationUserLayer) {
-    super();
+    super(layer.segmentAccordionState);
     const { element } = this;
+    const filterSection = this.sections[0];
     element.classList.add("neuroglancer-segment-display-tab");
-    element.appendChild(
+    element.insertBefore(
       this.registerDisposer(
         new DependentViewWidget(
           layer.displayState.segmentationGroupState.value.graph,
@@ -863,6 +866,7 @@ export class SegmentDisplayTab extends Tab {
           },
         ),
       ).element,
+      filterSection.container,
     );
 
     const toolbox = document.createElement("div");
@@ -874,7 +878,7 @@ export class SegmentDisplayTab extends Tab {
         title: "Select/Deselect segments",
       }),
     );
-    element.appendChild(toolbox);
+    element.insertBefore(toolbox, filterSection.container);
 
     const queryElement = createPropertyListQueryInput({
       placeholder: "Enter ID, name prefix or /regexp",
@@ -900,6 +904,10 @@ export class SegmentDisplayTab extends Tab {
       observeWatchable((t) => {
         if (Date.now() - t < 100) {
           setTimeout(() => {
+            layer.segmentAccordionState.setSectionExpanded(
+              SEGMENT_FILTER_SECTION_JSON_KEY,
+              true,
+            );
             queryElement.focus();
           }, 0);
           this.layer.segmentQueryFocusTime.value = Number.NEGATIVE_INFINITY;
@@ -907,7 +915,13 @@ export class SegmentDisplayTab extends Tab {
       }, this.layer.segmentQueryFocusTime),
     );
 
-    element.appendChild(createPropertyListQueryContainer(queryElement));
+    this.appendChild(
+      createPropertyListQueryContainer(queryElement),
+      SEGMENT_FILTER_SECTION_JSON_KEY,
+    );
+    const filterResults = document.createElement("div");
+    filterResults.classList.add("neuroglancer-segment-filter-results");
+    this.appendChild(filterResults, SEGMENT_FILTER_SECTION_JSON_KEY);
     element.appendChild(
       this.registerDisposer(
         new DependentViewWidget(
@@ -936,6 +950,9 @@ export class SegmentDisplayTab extends Tab {
             );
 
             const group = layer.displayState.segmentationGroupState.value;
+            const results = document.createElement("div");
+            filterResults.appendChild(results);
+            context.registerDisposer(() => results.remove());
 
             const segList = context.registerDisposer(
               new SegmentListGroupQuery(
@@ -946,6 +963,7 @@ export class SegmentDisplayTab extends Tab {
                 segmentQuery,
                 queryElement,
                 debouncedUpdateQueryModel,
+                results,
               ),
             );
             segList.element.appendChild(list.element);

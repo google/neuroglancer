@@ -237,6 +237,11 @@ its list column. You can change column visibility without opening the
 property's filter controls. Annotation descriptions are always shown when
 present.
 
+In the filter query, use ``reviewed=true`` or ``reviewed=false`` for
+boolean properties. Use ``status=approved`` for an enum option,
+``status=approved|pending`` for either option, or ``-status=approved``
+to exclude an option.
+
 .. _reordering-annotations:
 
 Reordering annotations in the list

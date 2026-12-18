@@ -328,10 +328,10 @@ const emptyQuery = (): AnnotationFilterQuery => ({
  *   >field          sort by `field` descending  (field = property id, "description", "index")
  *   |field          show `field` as a column
  *   prop<N          numeric constraint (also <=, =, >=, >)
- *   prop=#label     include only enum values matching label (case-insensitive)
- *   -prop=#label    exclude enum values matching label
- *   #prop           require bool property to be true
- *   -#prop          require bool property to be false
+ *   prop=label      include enum values matching label (case-insensitive)
+ *   -prop=label     exclude enum values matching label
+ *   prop=true       require bool property to be true
+ *   prop=false      require bool property to be false
  *   /re/            description regexp
  *   word            description prefix
  */
@@ -351,6 +351,9 @@ export function parseAnnotationQuery(
   const allFieldIds = new Set([...allNumericIds, ...allEnumIds, ...allBoolIds]);
   return resolvePropertyQuery(queryText, {
     createQuery: emptyQuery,
+    isCategoricalAssignmentField: (field) =>
+      allEnumIds.has(field.toLowerCase()) ||
+      allBoolIds.has(field.toLowerCase()),
     resolveSortField: (clause) => {
       const fieldId = clause.field.toLowerCase();
       if (
@@ -414,11 +417,16 @@ export function parseAnnotationQuery(
     applyCategoricalClause: (query, clause, { errors }) => {
       const fieldId = clause.field.toLowerCase();
       if (allBoolIds.has(fieldId)) {
-        if (clause.value !== undefined) {
+        const value = clause.value?.toLowerCase();
+        if (
+          clause.exclude ||
+          clause.text.includes("|") ||
+          (value !== "true" && value !== "false")
+        ) {
           errors.push({
             begin: clause.begin,
             end: clause.end,
-            message: `Bool property ${fieldId} does not accept a value; use #${fieldId} or -#${fieldId}`,
+            message: `Use ${fieldId}=true or ${fieldId}=false`,
           });
           return;
         }
@@ -430,7 +438,7 @@ export function parseAnnotationQuery(
           constraint = { fieldId: canonicalId, value: undefined };
           query.boolConstraints.push(constraint);
         }
-        constraint.value = !clause.exclude;
+        constraint.value = value === "true";
         return;
       }
       if (allEnumIds.has(fieldId)) {
@@ -441,7 +449,7 @@ export function parseAnnotationQuery(
           errors.push({
             begin: clause.begin,
             end: clause.end,
-            message: `Enum property ${fieldId} requires a value: ${fieldId}=#label`,
+            message: `Enum property ${fieldId} requires a value: ${fieldId}=label`,
           });
           return;
         }
@@ -536,30 +544,32 @@ export function unparseAnnotationQuery(
     }
   }
   for (const c of query.enumConstraints) {
-    for (const value of c.include) {
+    for (const [field, values] of [
+      [c.fieldId, c.include],
+      [`-${c.fieldId}`, c.exclude],
+    ] as const) {
+      if (values.length === 0) continue;
+      const labels = schemaEnumLabelMap?.get(c.fieldId);
       clauses.push({
-        type: "categorical",
-        exclude: false,
-        field: c.fieldId,
-        value: schemaEnumLabelMap?.get(c.fieldId)?.get(value) ?? `${value}`,
-      });
-    }
-    for (const value of c.exclude) {
-      clauses.push({
-        type: "categorical",
-        exclude: true,
-        field: c.fieldId,
-        value: schemaEnumLabelMap?.get(c.fieldId)?.get(value) ?? `${value}`,
+        type: "comparison",
+        field,
+        operator: "=",
+        value: values
+          .map((value) => {
+            const label = labels?.get(value);
+            return label && !/[\s|]/.test(label) ? label : `${value}`;
+          })
+          .join("|"),
       });
     }
   }
   for (const c of query.boolConstraints) {
     if (c.value !== undefined) {
       clauses.push({
-        type: "categorical",
-        exclude: !c.value,
+        type: "comparison",
         field: c.fieldId,
-        value: undefined,
+        operator: "=",
+        value: String(c.value),
       });
     }
   }

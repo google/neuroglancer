@@ -17,15 +17,92 @@
 import { expect, test } from "vitest";
 import { DisplayContext } from "#src/display_context.js";
 import { makeLayer } from "#src/layer/index.js";
+import { SegmentationUserLayer } from "#src/layer/segmentation/index.js";
 import { WatchableValue } from "#src/trackable_value.js";
 import {
   NumericalPropertiesSummary,
   type NumericalSummaryQueryResult,
   renderCategoricalPropertiesSummary,
 } from "#src/ui/property_summary.js";
+import { SegmentDisplayTab } from "#src/ui/segment_list.js";
 import { DataType } from "#src/util/data_type.js";
 import { Viewer } from "#src/viewer.js";
 import "#layer/annotation";
+
+test("annotation enum options omit the hash prefix used by segment tags", () => {
+  const chips = [
+    {
+      key: "active",
+      label: "active",
+      count: 1,
+      totalCount: 1,
+      included: true,
+      excluded: false,
+      onToggle: () => {},
+    },
+  ];
+  const enums = renderCategoricalPropertiesSummary({
+    propertyCount: 1,
+    groups: [{ key: "status", label: "Status", chips, open: true }],
+  })!;
+  const tags = renderCategoricalPropertiesSummary({
+    propertyCount: 1,
+    chips,
+    open: true,
+  })!;
+  document.body.append(enums, tags);
+  try {
+    const labelSelector = ".neuroglancer-segment-query-result-tag-name";
+    expect(
+      getComputedStyle(enums.querySelector(labelSelector)!, "::before").content,
+    ).toBe("none");
+    expect(
+      getComputedStyle(tags.querySelector(labelSelector)!, "::before").content,
+    ).toBe('"#"');
+  } finally {
+    enums.remove();
+    tags.remove();
+  }
+});
+
+test("the segment filter collapses without hiding the segment tables and reopens on focus", async () => {
+  const viewer = new Viewer(new DisplayContext(document.createElement("div")));
+  const managedLayer = makeLayer(viewer.layerSpecification, "segments", {
+    type: "segmentation",
+  });
+  const layer = managedLayer.layer;
+  if (!(layer instanceof SegmentationUserLayer)) {
+    throw new Error("Expected a segmentation layer");
+  }
+  const tab = new SegmentDisplayTab(layer);
+  document.body.append(tab.element);
+  try {
+    const filter = tab.sections[0];
+    const query = filter.body.querySelector("input")!;
+    const statistics = filter.body.querySelector(
+      ".neuroglancer-property-list-statistics",
+    );
+    const tables = tab.element.querySelectorAll(".neuroglancer-segment-list");
+    expect(statistics).not.toBeNull();
+    expect(tables).toHaveLength(2);
+    expect([...tables].some((table) => filter.container.contains(table))).toBe(
+      false,
+    );
+    expect(query.checkVisibility()).toBe(true);
+    filter.header.click();
+    expect(query.checkVisibility()).toBe(false);
+    expect(layer.accordions.toJSON()).toMatchObject({
+      segments: { filterExpanded: false },
+    });
+    layer.segmentQueryFocusTime.value = Date.now();
+    await expect.poll(() => document.activeElement).toBe(query);
+    expect(query.checkVisibility()).toBe(true);
+  } finally {
+    tab.dispose();
+    managedLayer.dispose();
+    viewer.dispose();
+  }
+});
 
 test("collapsed numerical groups expose column visibility without changing filters", () => {
   const numericalConstraints = [
