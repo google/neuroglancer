@@ -136,7 +136,9 @@ import type {
 } from "#src/ui/property_summary.js";
 import {
   NumericalPropertiesSummary,
+  registerPropertySummaryDisclosure,
   renderCategoricalPropertiesSummary,
+  setPropertySummaryExpanded,
 } from "#src/ui/property_summary.js";
 import {
   LegacyTool,
@@ -503,11 +505,11 @@ export class AnnotationLayerView extends AccordionTab {
   private numericalBoundsInitialized = false;
 
   private setPropertyExpanded(id: string, open: boolean) {
-    const expanded = this.layer.annotationListExpandedProperties;
-    if (expanded.value.includes(id) === open) return;
-    expanded.value = open
-      ? [...expanded.value, id]
-      : expanded.value.filter((propertyId) => propertyId !== id);
+    setPropertySummaryExpanded(
+      this.layer.annotationListExpandedProperties,
+      id,
+      open,
+    );
   }
 
   private updateListLoadedAnnotationsToggleVisibility() {
@@ -755,48 +757,10 @@ export class AnnotationLayerView extends AccordionTab {
     this.queryStatistics.content.classList.add(
       "neuroglancer-annotation-filter-results",
     );
-    this.registerDisposer(
-      this.layer.annotationListExpandedProperties.changed.add(() => {
-        const expanded = new Set(
-          this.layer.annotationListExpandedProperties.value,
-        );
-        for (const details of this.queryStatistics.content.querySelectorAll<HTMLDetailsElement>(
-          "details.neuroglancer-property-summary-property",
-        )) {
-          details.open = expanded.has(details.dataset.propertyId!);
-        }
-      }),
-    );
-    this.registerEventListener(
+    registerPropertySummaryDisclosure(
+      this,
       this.queryStatistics.content,
-      "click",
-      (event) => {
-        if (!(event instanceof MouseEvent) || !event.shiftKey) return;
-        if (!(event.target instanceof Element)) return;
-        const property = event.target.closest("summary")?.parentElement;
-        if (
-          !(property instanceof HTMLDetailsElement) ||
-          !property.classList.contains("neuroglancer-property-summary-property")
-        ) {
-          return;
-        }
-        event.preventDefault();
-        const open = !property.open;
-        const expanded = new Set(
-          this.layer.annotationListExpandedProperties.value,
-        );
-        for (const details of this.queryStatistics.content.querySelectorAll<HTMLDetailsElement>(
-          "details.neuroglancer-property-summary-property",
-        )) {
-          details.open = open;
-          const propertyId = details.dataset.propertyId;
-          if (propertyId !== undefined) {
-            if (open) expanded.add(propertyId);
-            else expanded.delete(propertyId);
-          }
-        }
-        this.layer.annotationListExpandedProperties.value = [...expanded];
-      },
+      this.layer.annotationListExpandedProperties,
     );
     this.categoricalSummaryContainer.style.display = "none";
     this.numericalSummaryContainer.style.display = "none";

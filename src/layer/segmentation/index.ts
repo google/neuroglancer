@@ -145,6 +145,7 @@ import {
   verifyObjectAsMap,
   verifyOptionalObjectProperty,
   verifyString,
+  verifyStringArray,
 } from "#src/util/json.js";
 import { Signal } from "#src/util/signal.js";
 import {
@@ -935,6 +936,8 @@ export class SegmentationUserLayer extends Base {
     x === undefined ? undefined : parseUint64(x),
   );
 
+  segmentListExpandedProperties = new WatchableValue<string[]>([]);
+
   segmentAccordionState = this.accordions.add("segments", {
     sections: [
       {
@@ -975,6 +978,9 @@ export class SegmentationUserLayer extends Base {
   constructor(managedLayer: Borrowed<ManagedUserLayer>) {
     super(managedLayer);
     this.codeVisible.changed.add(this.specificationChanged.dispatch);
+    this.segmentListExpandedProperties.changed.add(
+      this.specificationChanged.dispatch,
+    );
     this.registerDisposer(
       registerNestedSync((context, group) => {
         context.registerDisposer(
@@ -1346,6 +1352,12 @@ export class SegmentationUserLayer extends Base {
     this.displayState.selectedAlpha.restoreState(
       specification[json_keys.SELECTED_ALPHA_JSON_KEY],
     );
+    this.segmentListExpandedProperties.value =
+      verifyOptionalObjectProperty(
+        specification,
+        json_keys.SEGMENT_LIST_EXPANDED_PROPERTIES_JSON_KEY,
+        verifyStringArray,
+      ) ?? [];
     this.displayState.saturation.restoreState(
       specification[json_keys.SATURATION_JSON_KEY],
     );
@@ -1423,6 +1435,11 @@ export class SegmentationUserLayer extends Base {
 
   toJSON() {
     const x = super.toJSON();
+    const expandedProperties = this.segmentListExpandedProperties.value;
+    if (expandedProperties.length > 0) {
+      x[json_keys.SEGMENT_LIST_EXPANDED_PROPERTIES_JSON_KEY] =
+        expandedProperties;
+    }
     x[json_keys.SELECTED_ALPHA_JSON_KEY] =
       this.displayState.selectedAlpha.toJSON();
     x[json_keys.NOT_SELECTED_ALPHA_JSON_KEY] =

@@ -19,6 +19,10 @@ import { DisplayContext } from "#src/display_context.js";
 import { makeLayer } from "#src/layer/index.js";
 import { AnnotationUserLayer } from "#src/layer/annotation/index.js";
 import { SegmentationUserLayer } from "#src/layer/segmentation/index.js";
+import {
+  PreprocessedSegmentPropertyMap,
+  SegmentPropertyMap,
+} from "#src/segmentation_display_state/property_map.js";
 import { WatchableValue } from "#src/trackable_value.js";
 import { AnnotationTab } from "#src/ui/annotations.js";
 import {
@@ -241,6 +245,77 @@ test.each(["annotation", "segmentation"])(
     }
   },
 );
+
+test("segment numerical groups restore their expanded state and support Shift-click", async () => {
+  const viewer = new Viewer(new DisplayContext(document.createElement("div")));
+  const managedLayer = makeLayer(viewer.layerSpecification, "segments", {
+    type: "segmentation",
+    segmentListExpandedProperties: ["score"],
+  });
+  const { layer } = managedLayer;
+  if (!(layer instanceof SegmentationUserLayer)) {
+    throw new Error("Expected a segmentation layer");
+  }
+  layer.displayState.originalSegmentationGroupState.segmentPropertyMap.value =
+    new PreprocessedSegmentPropertyMap(
+      new SegmentPropertyMap({
+        inlineProperties: {
+          ids: BigUint64Array.of(1n, 2n),
+          properties: ["score", "size"].map((id) => ({
+            id,
+            type: "number",
+            dataType: DataType.UINT8,
+            description: undefined,
+            values: Uint8Array.of(1, 2),
+            bounds: [1, 2],
+          })),
+        },
+      }),
+    );
+  const tab = new SegmentDisplayTab(layer);
+  document.body.append(tab.element);
+  try {
+    const groups = Array.from(
+      tab.element.querySelectorAll<HTMLDetailsElement>(
+        "details.neuroglancer-property-summary-property",
+      ),
+    );
+    const openGroups = () =>
+      groups
+        .filter((group) => group.open)
+        .map((group) => group.dataset.propertyId);
+    expect(openGroups()).toEqual(["score"]);
+
+    groups[1].querySelector("summary")!.click();
+    await expect
+      .poll(() => layer.toJSON()["segmentListExpandedProperties"])
+      .toEqual(["score", "size"]);
+
+    const firstHeading = groups[0].querySelector("summary")!;
+    const shiftClick = () =>
+      firstHeading.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          shiftKey: true,
+        }),
+      );
+    shiftClick();
+    expect(openGroups()).toEqual([]);
+    expect(layer.toJSON()).not.toHaveProperty("segmentListExpandedProperties");
+
+    shiftClick();
+    expect(openGroups()).toEqual(["score", "size"]);
+    expect(layer.toJSON()["segmentListExpandedProperties"]).toEqual([
+      "score",
+      "size",
+    ]);
+  } finally {
+    tab.dispose();
+    managedLayer.dispose();
+    viewer.dispose();
+  }
+});
 
 test("collapsed numerical groups show filter state and expose column visibility without changing filters", async () => {
   const numericalConstraints = [

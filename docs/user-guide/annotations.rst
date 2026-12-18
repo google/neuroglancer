@@ -240,6 +240,10 @@ present.
 The Filter and Annotations sections share the available panel height.
 The property controls scroll independently, keeping the filter query visible.
 Collapsing the Filter section leaves more room for the annotation list.
+The viewer state remembers which property groups you open. Shift-click
+a property heading to expand or collapse all individual groups in the
+filter. In the :guilabel:`Segments` tab, the same behavior applies to
+numerical property groups.
 
 In the filter query, use ``reviewed=true`` or ``reviewed=false`` for
 boolean properties. Use ``status=approved`` for an enum option,

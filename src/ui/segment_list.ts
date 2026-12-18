@@ -63,7 +63,9 @@ import type {
 import {
   NumericalPropertiesSummary,
   queryIncludesColumn,
+  registerPropertySummaryDisclosure,
   renderCategoricalPropertiesSummary,
+  setPropertySummaryExpanded,
   toggleSortOrder,
 } from "#src/ui/property_summary.js";
 import { SELECT_SEGMENTS_TOOLS_ID } from "#src/ui/segment_select_tools.js";
@@ -620,6 +622,7 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
     queryElement: HTMLInputElement,
     private debouncedUpdateQueryModel: DebouncedFunc<() => void>,
     filterResults: HTMLElement,
+    expandedProperties: WatchableValueInterface<string[]>,
   ) {
     super(listSource, group);
     const setQuery = (newQuery: ExplicitIdQuery | FilterQuery) => {
@@ -632,6 +635,11 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
     };
     const queryStatistics = createPropertyListStatisticsShell();
     const queryStatisticsContainer = queryStatistics.content;
+    registerPropertySummaryDisclosure(
+      this,
+      queryStatisticsContainer,
+      expandedProperties,
+    );
     const queryErrors = createPropertyListQueryErrors(queryElement);
     queryElement.after(queryErrors.element);
     this.registerDisposer(() => queryErrors.element.remove());
@@ -699,6 +707,9 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
           expandableProperties: true,
           showSortControl: false,
           showPropertyTypes: false,
+          isPropertyExpanded: (id) => expandedProperties.value.includes(id),
+          onPropertyToggle: (id, open) =>
+            setPropertySummaryExpanded(expandedProperties, id, open),
         },
       ),
     );
@@ -955,6 +966,7 @@ export class SegmentDisplayTab extends AccordionTab {
                 queryElement,
                 debouncedUpdateQueryModel,
                 results,
+                layer.segmentListExpandedProperties,
               ),
             );
             segList.element.appendChild(list.element);
