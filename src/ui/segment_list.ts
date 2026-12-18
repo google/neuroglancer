@@ -50,6 +50,7 @@ import { getDefaultSelectBindings } from "#src/ui/default_input_event_bindings.j
 import {
   bindPropertyListSortControl,
   createPropertyListQueryContainer,
+  createPropertyListQueryErrors,
   createPropertyListQueryInput,
   createPropertyListStatisticsShell,
 } from "#src/ui/property_list.js";
@@ -631,13 +632,10 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
     };
     const queryStatistics = createPropertyListStatisticsShell();
     const queryStatisticsContainer = queryStatistics.content;
-    const queryErrors = document.createElement("ul");
-    queryErrors.classList.add("neuroglancer-segment-query-errors");
-    filterResults.append(
-      queryErrors,
-      queryStatistics.root,
-      queryStatistics.separator,
-    );
+    const queryErrors = createPropertyListQueryErrors(queryElement);
+    queryElement.after(queryErrors.element);
+    this.registerDisposer(() => queryErrors.element.remove());
+    filterResults.append(queryStatistics.root, queryStatistics.separator);
     this.registerEventListener(queryElement, "input", () => {
       debouncedUpdateQueryModel();
     });
@@ -710,17 +708,6 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
         queryStatisticsContainer.appendChild(listElement);
       }
     }
-    const updateQueryErrors = (queryResult: QueryResult | undefined) => {
-      const errors = queryResult?.errors;
-      removeChildren(queryErrors);
-      if (errors === undefined) return;
-      for (const error of errors) {
-        const errorElement = document.createElement("li");
-        errorElement.textContent = error.message;
-        queryErrors.appendChild(errorElement);
-      }
-    };
-
     let tagSummary: HTMLElement | undefined = undefined;
     observeWatchable((queryResult: QueryResult | undefined) => {
       listSource.segmentWidgetFactory =
@@ -767,7 +754,7 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
         }
         list.header.appendChild(header.container);
       }
-      updateQueryErrors(queryResult);
+      queryErrors.update(queryResult?.errors);
       queryStatistics.setVisible(false);
       tagSummary?.remove();
       if (queryResult === undefined) return;

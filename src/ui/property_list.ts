@@ -15,6 +15,7 @@
  */
 
 import "#src/ui/property_list.css";
+import type { PropertyQuerySyntaxError } from "#src/ui/property_query.js";
 
 export type PropertyListSortDirection = "ascending" | "descending";
 
@@ -101,6 +102,37 @@ export function createPropertyListQueryContainer(
   container.classList.add("neuroglancer-property-list-query-container");
   container.appendChild(input);
   return container;
+}
+
+export function createPropertyListQueryErrors(
+  input: HTMLInputElement,
+  resultNote?: string,
+) {
+  const element = document.createElement("ul");
+  element.classList.add("neuroglancer-property-list-query-errors");
+  element.setAttribute("aria-live", "polite");
+  const update = (errors: readonly PropertyQuerySyntaxError[] = []) => {
+    const invalid = errors.length !== 0;
+    input.setAttribute("aria-invalid", String(invalid));
+    const messages = errors.map(({ message }) => message);
+    if (invalid && resultNote !== undefined) messages.push(resultNote);
+    if (
+      element.children.length === messages.length &&
+      messages.every(
+        (message, i) => element.children[i].textContent === message,
+      )
+    ) {
+      return;
+    }
+    element.replaceChildren(
+      ...messages.map((message) => {
+        const item = document.createElement("li");
+        item.textContent = message;
+        return item;
+      }),
+    );
+  };
+  return { element, update };
 }
 
 export function createPropertyListSummaryGroup(options: {

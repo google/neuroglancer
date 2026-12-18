@@ -191,6 +191,57 @@ test.each(["annotation", "segmentation"])(
   },
 );
 
+test.each(["annotation", "segmentation"])(
+  "the %s filter shows and clears query errors",
+  async (type) => {
+    const viewer = new Viewer(
+      new DisplayContext(document.createElement("div")),
+    );
+    const managedLayer = makeLayer(viewer.layerSpecification, type, { type });
+    const { layer } = managedLayer;
+    const tab =
+      layer instanceof AnnotationUserLayer
+        ? new AnnotationTab(layer)
+        : layer instanceof SegmentationUserLayer
+          ? new SegmentDisplayTab(layer)
+          : undefined;
+    if (tab === undefined) throw new Error(`Unexpected layer type: ${type}`);
+    document.body.append(tab.element);
+    try {
+      const query = tab.element.querySelector<HTMLInputElement>(
+        ".neuroglancer-property-list-query",
+      )!;
+      const errors = query.nextElementSibling!;
+      const enterQuery = (text: string) => {
+        query.value = text;
+        query.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      enterQuery("/[/");
+      await expect
+        .poll(() => errors.textContent)
+        .toContain(
+          type === "annotation"
+            ? "Invalid regular expression syntax"
+            : "No label property",
+        );
+      expect(query.getAttribute("aria-invalid")).toBe("true");
+      if (type === "annotation") {
+        expect(errors.textContent).toContain(
+          "without applying this text query",
+        );
+      }
+
+      enterQuery(type === "annotation" ? "/example/" : "1");
+      await expect.poll(() => errors.textContent).toBe("");
+      expect(query.getAttribute("aria-invalid")).toBe("false");
+    } finally {
+      tab.dispose();
+      managedLayer.dispose();
+      viewer.dispose();
+    }
+  },
+);
+
 test("collapsed numerical groups show filter state and expose column visibility without changing filters", async () => {
   const numericalConstraints = [
     { fieldId: "score", bounds: [1, 2] as [number, number] },

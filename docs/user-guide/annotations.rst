@@ -245,6 +245,8 @@ In the filter query, use ``reviewed=true`` or ``reviewed=false`` for
 boolean properties. Use ``status=approved`` for an enum option,
 ``status=approved|pending`` for either option, or ``-status=approved``
 to exclude an option.
+If the query is invalid, an error appears below the input and the list
+is shown without applying the text query.
 
 .. _reordering-annotations:
 

@@ -121,6 +121,7 @@ import { getDefaultAnnotationListBindings } from "#src/ui/default_input_event_bi
 import {
   bindPropertyListSortControl,
   createPropertyListQueryContainer,
+  createPropertyListQueryErrors,
   createPropertyListQueryInput,
   createPropertyListStatisticsShell,
   type PropertyListSortDirection,
@@ -468,6 +469,9 @@ export class AnnotationLayerView extends AccordionTab {
   private idToFlatIndex = new Map<string, number>();
   private annotationQueryText = new WatchableValue<string>("");
   private queryInput!: HTMLInputElement;
+  private updateQueryErrors: ReturnType<
+    typeof createPropertyListQueryErrors
+  >["update"];
   private annotationNumericalConstraints: NumericalPropertyConstraint[] = [];
   private annotationEnumConstraints: AnnotationEnumConstraint[] = [];
   private annotationBoolConstraints: AnnotationBoolConstraint[] = [];
@@ -727,6 +731,12 @@ export class AnnotationLayerView extends AccordionTab {
         "Filter: text, /regexp/, bool=true, prop=option, prop<N, <sort, |col",
     }));
     const queryInputContainer = createPropertyListQueryContainer(queryInput);
+    const queryErrors = createPropertyListQueryErrors(
+      queryInput,
+      "The list is shown without applying this text query.",
+    );
+    queryInputContainer.appendChild(queryErrors.element);
+    this.updateQueryErrors = queryErrors.update;
     this.appendChild(queryInputContainer, FILTER_SECTION_JSON_KEY);
 
     this.queryStatisticsElement.classList.add(
@@ -2277,14 +2287,13 @@ export class AnnotationLayerView extends AccordionTab {
     this.syncNumericalBounds();
     // Parse text query for filter/sort tokens.
     const queryText = this.annotationQueryText.value;
-    let parsedTextQuery: AnnotationFilterQuery | undefined;
-    if (queryText.trim() !== "") {
-      const parsed = parseAnnotationQuery(
-        this.annotationQuerySchema,
-        queryText,
-      );
-      if (!("errors" in parsed)) parsedTextQuery = parsed;
-    }
+    const parsed =
+      queryText.trim() === ""
+        ? undefined
+        : parseAnnotationQuery(this.annotationQuerySchema, queryText);
+    const invalid = parsed !== undefined && "errors" in parsed;
+    this.updateQueryErrors(invalid ? parsed.errors : undefined);
+    const parsedTextQuery = invalid ? undefined : parsed;
     // Build effective query: merge text constraints + GUI constraints + sort + columns.
     const sortBy =
       parsedTextQuery?.sortBy ??

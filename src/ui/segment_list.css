@@ -30,19 +30,6 @@
   flex-direction: column;
 }
 
-.neuroglancer-segment-query-errors {
-  margin: 0px;
-  list-style-type: none;
-  padding: 0px;
-  padding-left: 3px;
-  background-color: #333;
-}
-
-.neuroglancer-segment-query-errors > li {
-  display: block;
-  color: red;
-}
-
 .neuroglancer-segment-list-entry:not(
     .neuroglancer-segment-list-entry-double-line
   )
