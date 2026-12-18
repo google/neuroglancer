@@ -125,13 +125,6 @@
 }
 
 .neuroglancer-annotation-filter-results
-  [data-filtered="true"]
-  > .neuroglancer-property-summary-header
-  > .neuroglancer-property-summary-name {
-  color: yellow;
-}
-
-.neuroglancer-annotation-filter-results
   details[data-hidden="true"]:not([data-filtered="true"])
   > .neuroglancer-property-summary-header,
 .neuroglancer-annotation-filter-results
@@ -195,6 +188,12 @@
   gap: 4px;
 }
 
+.neuroglancer-annotation-filter-results
+  .neuroglancer-property-list-categorical-property-groups
+  > .neuroglancer-property-summary-property {
+  margin-bottom: 4px;
+}
+
 .neuroglancer-annotation-filter-results .neuroglancer-property-summary-type {
   flex: 0 0 auto;
 }
@@ -229,11 +228,6 @@
 .neuroglancer-annotation-filter-results .neuroglancer-property-summary-type {
   color: #aaa;
   font-weight: normal;
-}
-
-.neuroglancer-annotation-filter-results
-  .neuroglancer-property-summary-property {
-  margin-bottom: 4px;
 }
 
 .neuroglancer-annotation-filter-results

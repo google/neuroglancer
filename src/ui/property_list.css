@@ -93,6 +93,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.neuroglancer-property-summary-property[data-filtered="true"]
+  > .neuroglancer-property-summary-header
+  > .neuroglancer-property-summary-name {
+  color: yellow;
+}
+
 .neuroglancer-property-summary-header {
   display: flex;
   align-items: baseline;

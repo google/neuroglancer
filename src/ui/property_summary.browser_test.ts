@@ -104,7 +104,7 @@ test("the segment filter collapses without hiding the segment tables and reopens
   }
 });
 
-test("collapsed numerical groups expose column visibility without changing filters", () => {
+test("collapsed numerical groups show filter state and expose column visibility without changing filters", async () => {
   const numericalConstraints = [
     { fieldId: "score", bounds: [1, 2] as [number, number] },
   ];
@@ -147,6 +147,7 @@ test("collapsed numerical groups expose column visibility without changing filte
   try {
     const details = element.querySelector("details")!;
     const header = details.querySelector("summary")!;
+    const name = header.querySelector(".neuroglancer-property-summary-name")!;
     const checkbox = header.querySelector<HTMLInputElement>(
       'input[type="checkbox"][aria-label="Show score column"]',
     )!;
@@ -155,6 +156,10 @@ test("collapsed numerical groups expose column visibility without changing filte
     )!;
     expect(details.open).toBe(false);
     expect(header.textContent).toBe("score");
+    expect(getComputedStyle(details).marginBottom).toBe("0px");
+    await expect
+      .poll(() => getComputedStyle(name).color)
+      .toBe("rgb(255, 255, 0)");
     expect(description.textContent).toBe("Confidence rating");
     expect(description.checkVisibility()).toBe(false);
     checkbox.click();
@@ -176,6 +181,14 @@ test("collapsed numerical groups expose column visibility without changing filte
     expect(details.querySelector('[title^="Sort by"]')).toBeNull();
     checkbox.click();
     expect(details.open).toBe(true);
+    const result = queryResult.value!;
+    queryResult.value = {
+      ...result,
+      query: { ...result.query, numericalConstraints: [] },
+    };
+    await expect
+      .poll(() => getComputedStyle(name).color)
+      .not.toBe("rgb(255, 255, 0)");
   } finally {
     element.remove();
     summary.dispose();
