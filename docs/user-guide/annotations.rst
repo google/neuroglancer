@@ -237,6 +237,10 @@ its list column. You can change column visibility without opening the
 property's filter controls. Annotation descriptions are always shown when
 present.
 
+The Filter and Annotations sections share the available panel height.
+The property controls scroll independently, keeping the filter query visible.
+Collapsing the Filter section leaves more room for the annotation list.
+
 In the filter query, use ``reviewed=true`` or ``reviewed=false`` for
 boolean properties. Use ``status=approved`` for an enum option,
 ``status=approved|pending`` for either option, or ``-status=approved``

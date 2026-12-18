@@ -17,8 +17,10 @@
 import { expect, test } from "vitest";
 import { DisplayContext } from "#src/display_context.js";
 import { makeLayer } from "#src/layer/index.js";
+import { AnnotationUserLayer } from "#src/layer/annotation/index.js";
 import { SegmentationUserLayer } from "#src/layer/segmentation/index.js";
 import { WatchableValue } from "#src/trackable_value.js";
+import { AnnotationTab } from "#src/ui/annotations.js";
 import {
   NumericalPropertiesSummary,
   type NumericalSummaryQueryResult,
@@ -27,7 +29,6 @@ import {
 import { SegmentDisplayTab } from "#src/ui/segment_list.js";
 import { DataType } from "#src/util/data_type.js";
 import { Viewer } from "#src/viewer.js";
-import "#layer/annotation";
 
 test("annotation enum options omit the hash prefix used by segment tags", () => {
   const chips = [
@@ -103,6 +104,92 @@ test("the segment filter collapses without hiding the segment tables and reopens
     viewer.dispose();
   }
 });
+
+test.each(["annotation", "segmentation"])(
+  "the %s filter and list share panel height without scrolling the query",
+  (type) => {
+    const viewer = new Viewer(
+      new DisplayContext(document.createElement("div")),
+    );
+    const managedLayer = makeLayer(viewer.layerSpecification, type, { type });
+    const { layer } = managedLayer;
+    const tab =
+      layer instanceof AnnotationUserLayer
+        ? new AnnotationTab(layer)
+        : layer instanceof SegmentationUserLayer
+          ? new SegmentDisplayTab(layer)
+          : undefined;
+    if (tab === undefined) throw new Error(`Unexpected layer type: ${type}`);
+    tab.element.style.height = "60vh";
+    document.body.append(tab.element);
+    try {
+      const query = tab.element.querySelector(
+        ".neuroglancer-property-list-query-container",
+      )!;
+      const results = query.nextElementSibling!;
+      const statistics = results.querySelector<HTMLElement>(
+        ".neuroglancer-property-list-statistics",
+      )!;
+      statistics.style.display = "";
+      const content = document.createElement("div");
+      content.style.height = "60vh";
+      statistics.appendChild(content);
+      const list = [
+        ...tab.element.querySelectorAll(
+          ".neuroglancer-annotation-list, .neuroglancer-segment-list",
+        ),
+      ].find((element) => element.checkVisibility())!;
+      const rows = document.createElement("div");
+      rows.style.height = "60vh";
+      list.appendChild(rows);
+      const filter = query.closest(".neuroglancer-property-list-filter")!;
+      const matches = list.closest(".neuroglancer-property-list-matches")!;
+      expect(filter.clientHeight).toBe(matches.clientHeight);
+      const queryTop = query.getBoundingClientRect().top;
+      const listBounds = list.getBoundingClientRect();
+      const resultsHeight = results.clientHeight;
+      expect(results.scrollHeight).toBeGreaterThan(results.clientHeight);
+      expect(listBounds.height).toBeGreaterThan(0);
+      expect(listBounds.bottom).toBeLessThanOrEqual(
+        tab.element.getBoundingClientRect().bottom,
+      );
+
+      results.scrollTop = results.scrollHeight;
+      expect(results.scrollTop).toBeGreaterThan(0);
+      expect(query.getBoundingClientRect().top).toBe(queryTop);
+      expect(list.getBoundingClientRect().top).toBe(listBounds.top);
+
+      tab.element.style.height = "48vh";
+      expect(results.clientHeight).toBeLessThan(resultsHeight);
+      expect(list.getBoundingClientRect().height).toBeLessThan(
+        listBounds.height,
+      );
+      const sharedListHeight = list.getBoundingClientRect().height;
+      const sharedResultsHeight = results.clientHeight;
+
+      rows.style.height = "32px";
+      expect(results.clientHeight).toBeGreaterThan(sharedResultsHeight);
+      rows.style.height = "60vh";
+
+      content.style.height = "8px";
+      expect(results.scrollHeight).toBe(results.clientHeight);
+      const shortFilterListHeight = list.getBoundingClientRect().height;
+      expect(shortFilterListHeight).toBeGreaterThan(sharedListHeight);
+
+      filter
+        .querySelector<HTMLElement>(".neuroglancer-accordion-header")!
+        .click();
+      expect(query.checkVisibility()).toBe(false);
+      expect(list.getBoundingClientRect().height).toBeGreaterThan(
+        shortFilterListHeight,
+      );
+    } finally {
+      tab.dispose();
+      managedLayer.dispose();
+      viewer.dispose();
+    }
+  },
+);
 
 test("collapsed numerical groups show filter state and expose column visibility without changing filters", async () => {
   const numericalConstraints = [

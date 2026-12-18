@@ -732,9 +732,15 @@ export class AnnotationLayerView extends AccordionTab {
     this.queryStatisticsElement.classList.add(
       "neuroglancer-property-list-status",
     );
-    const annotationHeader = this.sections
-      .find((section) => section.jsonKey === ANNOTATION_SECTION_JSON_KEY)!
-      .header.querySelector(".neuroglancer-accordion-header-text")!;
+    const annotationSection = this.sections.find(
+      (section) => section.jsonKey === ANNOTATION_SECTION_JSON_KEY,
+    )!;
+    annotationSection.container.classList.add(
+      "neuroglancer-property-list-matches",
+    );
+    const annotationHeader = annotationSection.header.querySelector(
+      ".neuroglancer-accordion-header-text",
+    )!;
     annotationHeader.append(" ", this.queryStatisticsElement);
     this.queryStatistics.content.classList.add(
       "neuroglancer-annotation-filter-results",
@@ -844,7 +850,13 @@ export class AnnotationLayerView extends AccordionTab {
       this.derivedWarningElement,
       this.loadedNoticeElement,
     );
-    this.appendChild(this.queryStatistics.root, FILTER_SECTION_JSON_KEY);
+    const filterResults = document.createElement("div");
+    filterResults.classList.add("neuroglancer-property-list-filter-results");
+    filterResults.appendChild(this.queryStatistics.root);
+    this.appendChild(filterResults, FILTER_SECTION_JSON_KEY);
+    this.sections
+      .find((section) => section.jsonKey === FILTER_SECTION_JSON_KEY)!
+      .container.classList.add("neuroglancer-property-list-filter");
 
     const debouncedQuery = this.registerCancellable(
       debounce(() => {

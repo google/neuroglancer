@@ -836,6 +836,7 @@ export class SegmentDisplayTab extends AccordionTab {
     super(layer.segmentAccordionState);
     const { element } = this;
     const filterSection = this.sections[0];
+    filterSection.container.classList.add("neuroglancer-property-list-filter");
     element.classList.add("neuroglancer-segment-display-tab");
     element.insertBefore(
       this.registerDisposer(
@@ -920,9 +921,12 @@ export class SegmentDisplayTab extends AccordionTab {
       SEGMENT_FILTER_SECTION_JSON_KEY,
     );
     const filterResults = document.createElement("div");
-    filterResults.classList.add("neuroglancer-segment-filter-results");
+    filterResults.classList.add("neuroglancer-property-list-filter-results");
     this.appendChild(filterResults, SEGMENT_FILTER_SECTION_JSON_KEY);
-    element.appendChild(
+    const matches = document.createElement("div");
+    matches.classList.add("neuroglancer-property-list-matches");
+    element.appendChild(matches);
+    matches.appendChild(
       this.registerDisposer(
         new DependentViewWidget(
           // segmentLabelMap is guaranteed to change if segmentationGroupState changes.

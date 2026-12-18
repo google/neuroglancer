@@ -51,10 +51,45 @@
   color: #aaa;
 }
 
+.neuroglancer-property-list-filter[data-expanded="true"]:not(
+    [data-hidden="true"]
+  ),
+.neuroglancer-property-list-matches:not(.neuroglancer-accordion-item),
+.neuroglancer-property-list-matches[data-expanded="true"]:not(
+    [data-hidden="true"]
+  ) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  max-height: max-content;
+}
+
+.neuroglancer-property-list-filter > .neuroglancer-accordion-body,
+.neuroglancer-property-list-matches > .neuroglancer-accordion-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.neuroglancer-property-list-filter .neuroglancer-property-list-query-container {
+  flex-shrink: 0;
+}
+
+.neuroglancer-property-list-filter-results {
+  min-height: 0;
+  overflow: auto;
+}
+
 .neuroglancer-property-list-statistics {
   max-height: 30%;
   flex-shrink: 0;
   overflow: auto;
+}
+
+.neuroglancer-property-list-filter-results
+  .neuroglancer-property-list-statistics {
+  max-height: none;
+  overflow: visible;
 }
 
 .neuroglancer-property-list-statistics:not(:empty) {
