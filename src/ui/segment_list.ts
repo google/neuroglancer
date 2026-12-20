@@ -730,40 +730,39 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
       list.scrollToTop();
       removeChildren(list.header);
       if (segmentPropertyMap !== undefined) {
-        const header = listSource.segmentWidgetFactory.getHeader();
-        header.container.classList.add(
+        const header = listSource.segmentWidgetFactory.getHeader(
+          (label, id) => {
+            bindPropertyListSortControl({
+              label,
+              fieldId: id,
+              allowClear: false,
+              getDirection: () => {
+                const order = queryResult?.query?.sortBy?.find(
+                  (sort) => sort.fieldId === id,
+                )?.order;
+                return order === "<"
+                  ? "ascending"
+                  : order === ">"
+                    ? "descending"
+                    : undefined;
+              },
+              onChange: () => {
+                toggleSortOrder(
+                  listSource.queryResult.value?.query as
+                    | NumericalSummaryQuery
+                    | undefined,
+                  setQuery as unknown as (q: NumericalSummaryQuery) => void,
+                  id,
+                );
+              },
+            });
+          },
+        );
+        header.classList.add(
           "neuroglancer-segment-list-header",
           "neuroglancer-property-list-header",
         );
-        for (const headerLabel of header.propertyLabels) {
-          const { label, sortIcon, id } = headerLabel;
-          bindPropertyListSortControl({
-            label,
-            sortIcon,
-            fieldId: id,
-            allowClear: false,
-            getDirection: () => {
-              const order = queryResult?.query?.sortBy?.find(
-                (sort) => sort.fieldId === id,
-              )?.order;
-              return order === "<"
-                ? "ascending"
-                : order === ">"
-                  ? "descending"
-                  : undefined;
-            },
-            onChange: () => {
-              toggleSortOrder(
-                listSource.queryResult.value?.query as
-                  | NumericalSummaryQuery
-                  | undefined,
-                setQuery as unknown as (q: NumericalSummaryQuery) => void,
-                id,
-              );
-            },
-          });
-        }
-        list.header.appendChild(header.container);
+        list.header.appendChild(header);
       }
       queryErrors.update(queryResult?.errors);
       queryStatistics.setVisible(false);

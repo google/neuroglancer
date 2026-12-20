@@ -1453,9 +1453,9 @@ export class AnnotationLayerView extends AccordionTab {
     description?: string,
   ): HTMLDivElement {
     const header = document.createElement("div");
-    header.classList.add("neuroglancer-annotation-property-header");
+    header.classList.add("neuroglancer-property-list-column-sort");
     const name = document.createElement("span");
-    name.classList.add("neuroglancer-annotation-property-header-name");
+    name.classList.add("neuroglancer-property-list-column-sort-name");
     name.textContent = label;
     if (description) name.title = description;
     header.appendChild(name);

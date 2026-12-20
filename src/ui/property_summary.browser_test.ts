@@ -246,6 +246,24 @@ test.each(["annotation", "segmentation"])(
   },
 );
 
+function makeSegmentPropertyMap() {
+  return new PreprocessedSegmentPropertyMap(
+    new SegmentPropertyMap({
+      inlineProperties: {
+        ids: BigUint64Array.of(1n, 2n),
+        properties: ["score", "size"].map((id) => ({
+          id,
+          type: "number",
+          dataType: DataType.UINT8,
+          description: undefined,
+          values: Uint8Array.of(1, 2),
+          bounds: [1, 2],
+        })),
+      },
+    }),
+  );
+}
+
 test("segment numerical groups restore their expanded state and support Shift-click", async () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   const managedLayer = makeLayer(viewer.layerSpecification, "segments", {
@@ -257,21 +275,7 @@ test("segment numerical groups restore their expanded state and support Shift-cl
     throw new Error("Expected a segmentation layer");
   }
   layer.displayState.originalSegmentationGroupState.segmentPropertyMap.value =
-    new PreprocessedSegmentPropertyMap(
-      new SegmentPropertyMap({
-        inlineProperties: {
-          ids: BigUint64Array.of(1n, 2n),
-          properties: ["score", "size"].map((id) => ({
-            id,
-            type: "number",
-            dataType: DataType.UINT8,
-            description: undefined,
-            values: Uint8Array.of(1, 2),
-            bounds: [1, 2],
-          })),
-        },
-      }),
-    );
+    makeSegmentPropertyMap();
   const tab = new SegmentDisplayTab(layer);
   document.body.append(tab.element);
   try {
@@ -310,6 +314,54 @@ test("segment numerical groups restore their expanded state and support Shift-cl
       "score",
       "size",
     ]);
+  } finally {
+    tab.dispose();
+    managedLayer.dispose();
+    viewer.dispose();
+  }
+});
+
+test("an inactive segment property sort arrow appears on keyboard focus", async () => {
+  const viewer = new Viewer(new DisplayContext(document.createElement("div")));
+  const managedLayer = makeLayer(viewer.layerSpecification, "segments", {
+    type: "segmentation",
+  });
+  const { layer } = managedLayer;
+  if (!(layer instanceof SegmentationUserLayer)) {
+    throw new Error("Expected a segmentation layer");
+  }
+  await expect.poll(() => layer.isReady).toBe(true);
+  layer.displayState.originalSegmentationGroupState.segmentPropertyMap.value =
+    makeSegmentPropertyMap();
+  const tab = new SegmentDisplayTab(layer);
+  document.body.append(tab.element);
+  try {
+    layer.displayState.segmentQuery.value = "|score";
+    const sortControl = () =>
+      [
+        ...tab.element.querySelectorAll<HTMLElement>(
+          ".neuroglancer-property-list-column-sort",
+        ),
+      ].find((element) => element.firstElementChild?.textContent === "score");
+    await expect
+      .poll(() => sortControl()?.getAttribute("aria-pressed"))
+      .toBe("false");
+    const header = sortControl()!;
+    const arrow = header.querySelector(
+      ".neuroglancer-property-list-header-sort",
+    )!;
+    expect(getComputedStyle(arrow).visibility).toBe("hidden");
+
+    const query = tab.element.querySelector<HTMLInputElement>(
+      ".neuroglancer-property-list-query",
+    )!;
+    query.focus();
+    header.focus();
+    expect(header.matches(":focus-visible")).toBe(true);
+    expect(getComputedStyle(arrow).visibility).toBe("visible");
+
+    header.blur();
+    expect(getComputedStyle(arrow).visibility).toBe("hidden");
   } finally {
     tab.dispose();
     managedLayer.dispose();

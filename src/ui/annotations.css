@@ -292,22 +292,6 @@
   background-color: #969;
 }
 
-/* Property column headers */
-.neuroglancer-annotation-property-header {
-  font-family: monospace;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.neuroglancer-annotation-property-header-name {
-  color: rgba(255, 255, 255, 0.6);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .neuroglancer-annotation-type-header {
   font-family: monospace;
 }

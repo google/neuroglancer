@@ -8,15 +8,32 @@
   cursor: pointer;
 }
 
+.neuroglancer-property-list-column-sort {
+  display: inline-flex;
+  align-items: center;
+  font: 10pt monospace;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.neuroglancer-property-list-column-sort-name {
+  color: rgba(255, 255, 255, 0.6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .neuroglancer-property-list-header-sort {
   visibility: hidden;
   margin-left: 2px;
+  flex-shrink: 0;
   color: white;
   font-size: 1em;
   line-height: 1;
 }
 
 .neuroglancer-property-list-header-label:hover
+  .neuroglancer-property-list-header-sort,
+.neuroglancer-property-list-header-label:focus-visible
   .neuroglancer-property-list-header-sort,
 .neuroglancer-property-list-header-sort[data-active="true"] {
   visibility: visible;

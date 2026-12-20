@@ -949,23 +949,26 @@ export class SegmentWidgetWithExtraColumnsFactory extends SegmentWidgetFactory<S
     id: string,
     widthProperty: string,
     parent: HTMLElement,
+    bindSort: (label: HTMLElement, id: string) => void,
+    description?: string,
   ) {
     const label = document.createElement("span");
-    label.textContent = id;
-    label.classList.add("neuroglancer-segment-list-header-label");
+    label.classList.add("neuroglancer-property-list-column-sort");
+    const name = document.createElement("span");
+    name.classList.add("neuroglancer-property-list-column-sort-name");
+    name.textContent = id;
+    if (description) name.title = description;
+    label.appendChild(name);
     if (id === "label") {
       parent.style.textAlign = "left";
     }
-    const sortIcon = document.createElement("span");
-    label.appendChild(sortIcon);
-    sortIcon.textContent = "▲";
-    const width = measureElementClone(label).width;
+    bindSort(label, id);
+    const width = Math.ceil(measureElementClone(label).width);
     this.parentElement.style.setProperty(widthProperty, `${width}px`);
     parent.appendChild(label);
-    return { id, label, sortIcon };
   }
 
-  getHeader() {
+  getHeader(bindSort: (label: HTMLElement, id: string) => void) {
     const { template } = this;
     const container = template.template.cloneNode(
       /*deep=*/ true,
@@ -982,34 +985,31 @@ export class SegmentWidgetWithExtraColumnsFactory extends SegmentWidgetFactory<S
     const idContainer = stickyChildren[
       template.idContainerIndex
     ] as HTMLElement;
-    const propertyLabels = [
-      this.makeHeaderLabel(
-        "id",
-        "--neuroglancer-id-column-label-width",
-        idContainer.children[template.idIndex] as HTMLElement,
-      ),
-      this.makeHeaderLabel(
-        "label",
-        "--neuroglancer-label-column-label-width",
-        children[template.labelIndex] as HTMLElement,
-      ),
-    ];
+    this.makeHeaderLabel(
+      "id",
+      "--neuroglancer-id-column-label-width",
+      idContainer.children[template.idIndex] as HTMLElement,
+      bindSort,
+    );
+    this.makeHeaderLabel(
+      "label",
+      "--neuroglancer-label-column-label-width",
+      children[template.labelIndex] as HTMLElement,
+      bindSort,
+    );
     const { numericalProperties } = this;
     const { numericalPropertyIndices } = this.template;
     for (let i = 0, n = numericalPropertyIndices.length; i < n; ++i) {
       const property = numericalProperties[i];
-      const headerLabel = this.makeHeaderLabel(
+      this.makeHeaderLabel(
         property.id,
         `--neuroglancer-column-${i}-label-width`,
         container.children[numericalPropertyIndices[i]] as HTMLElement,
+        bindSort,
+        property.description,
       );
-      const { description } = property;
-      if (description) {
-        headerLabel.label.title = description;
-      }
-      propertyLabels.push(headerLabel);
     }
-    return { container, propertyLabels };
+    return container;
   }
 }
 
