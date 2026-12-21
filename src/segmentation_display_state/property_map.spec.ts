@@ -358,8 +358,8 @@ describe("parseSegmentQuery", () => {
         {
           id: "tags",
           type: "tags",
-          tags: ["abc", "def"],
-          tagDescriptions: ["foo", "bar"],
+          tags: ["abc", "def", "Cell-Body", "3D.type=a|#b"],
+          tagDescriptions: ["foo", "bar", "", ""],
           values: [],
         },
       ],
@@ -686,6 +686,23 @@ describe("parseSegmentQuery", () => {
         ],
       }
     `);
+  });
+
+  test("round-trips literal tags containing punctuation", () => {
+    const query = parseSegmentQuery(map, "#cell-body -#3d.type=a|#b");
+    if ("errors" in query) throw new Error("Expected a valid query");
+    expect(query).toMatchObject({
+      prefix: undefined,
+      includeTags: ["Cell-Body"],
+      excludeTags: ["3D.type=a|#b"],
+    });
+    expect(unparseSegmentQuery(map, query)).toBe("#Cell-Body -#3D.type=a|#b");
+  });
+
+  test("reports an unknown punctuated tag rather than treating it as text", () => {
+    expect(parseSegmentQuery(map, " -#not-found")).toEqual({
+      errors: [{ begin: 3, end: 12, message: "Invalid tag: not-found" }],
+    });
   });
 
   test("serializes regular expressions with canonical delimiters", () => {

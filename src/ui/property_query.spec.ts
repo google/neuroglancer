@@ -39,24 +39,22 @@ describe("tokenizePropertyQuery", () => {
 });
 
 describe("parsePropertyQuerySyntax", () => {
-  test.each(["status=#active|#pending", "#status=active|#pending"])(
-    "expands enum alternatives in %s",
-    (text) => {
-      const result = parsePropertyQuerySyntax(text);
-      expect(result.errors).toEqual([]);
-      expect(result.clauses).toEqual(
-        ["active", "pending"].map((value) => ({
-          type: "categorical",
-          text,
-          begin: 0,
-          end: text.length,
-          exclude: false,
-          field: "status",
-          value,
-        })),
-      );
-    },
-  );
+  test("expands field-scoped enum alternatives", () => {
+    const text = "status=#active|#pending";
+    const result = parsePropertyQuerySyntax(text);
+    expect(result.errors).toEqual([]);
+    expect(result.clauses).toEqual(
+      ["active", "pending"].map((value) => ({
+        type: "categorical",
+        text,
+        begin: 0,
+        end: text.length,
+        exclude: false,
+        field: "status",
+        value,
+      })),
+    );
+  });
 
   test("parses every shared clause without assigning domain meaning", () => {
     const result = parsePropertyQuerySyntax(
@@ -80,8 +78,8 @@ describe("parsePropertyQuerySyntax", () => {
     });
     expect(result.clauses[5]).toMatchObject({
       exclude: true,
-      field: "status",
-      value: "done",
+      field: "status=done",
+      value: undefined,
     });
     expect(result.clauses[6]).toMatchObject({
       pattern: "foo.*",

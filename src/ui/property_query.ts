@@ -170,7 +170,7 @@ export function tokenizePropertyQuery(text: string): PropertyQueryToken[] {
 }
 
 const comparisonPattern = /^([a-zA-Z][a-zA-Z0-9_]*)(<=|>=|<|>|=)(-?[0-9.].*)$/;
-const categoricalPattern = /^(-?)#([a-zA-Z][a-zA-Z0-9_]*)(?:=(.*))?$/;
+const tagPattern = /^(-?)#(.*)$/;
 const enumPattern = /^(-?)([a-zA-Z][a-zA-Z0-9_]*)=#(.*)$/;
 const assignmentPattern = /^(-?)([a-zA-Z][a-zA-Z0-9_]*)=(.*)$/;
 
@@ -222,8 +222,7 @@ export function parsePropertyQuerySyntax(
     const comparisonMatch = text.match(comparisonPattern);
     let categoricalMatch: RegExpMatchArray | null;
     if (isCategoricalAssignmentField === undefined) {
-      categoricalMatch =
-        text.match(enumPattern) ?? text.match(categoricalPattern);
+      categoricalMatch = text.match(tagPattern) ?? text.match(enumPattern);
     } else {
       categoricalMatch = text.match(assignmentPattern);
       if (
