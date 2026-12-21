@@ -98,9 +98,8 @@ async function extractViewportScreenshot(
 }
 
 /**
- * Manages the screenshot functionality from the viewer viewer.
+ * Manages the screenshot functionality from the viewer.
  *
- * Responsible for linking up the Python screenshot tool with the viewer, and handling the screenshot process.
  * The screenshot manager provides information about updates in the screenshot process, and allows for the screenshot to be taken and saved.
  * The screenshot UI menu listens to the signals emitted by the screenshot manager to update the UI.
  */
@@ -110,6 +109,7 @@ export class ScreenshotManager extends RefCounted {
   screenshotStartTime = 0;
   screenshotMode: ScreenshotMode = ScreenshotMode.OFF;
   statisticsUpdated = new Signal<(state: ScreenshotLoadStatistics) => void>();
+  private statisticsRequestInFlight: { calledAgain: boolean } | undefined;
   screenshotFinished = new NullarySignal();
   zoomMaybeChanged = new NullarySignal();
   private _shouldKeepSliceViewFOVFixed: boolean = true;
@@ -119,7 +119,18 @@ export class ScreenshotManager extends RefCounted {
   private gpuMemoryChangeTimestamp: number = 0;
   throttledSendStatistics = this.registerCancellable(
     throttle(async () => {
-      const map = await this.viewer.chunkQueueManager.getStatistics();
+      if (this.statisticsRequestInFlight !== undefined) {
+        this.statisticsRequestInFlight.calledAgain = true;
+        return;
+      }
+      this.statisticsRequestInFlight = { calledAgain: false };
+      const map = await this.viewer.chunkQueueManager
+        .getStatistics()
+        .finally(() => {
+          const { calledAgain } = this.statisticsRequestInFlight!;
+          this.statisticsRequestInFlight = undefined;
+          if (calledAgain && !this.wasDisposed) this.throttledSendStatistics();
+        });
       if (this.wasDisposed) return;
       const formattedNames = getFormattedNames(
         Array.from(map, (x) => getChunkSourceIdentifier(x[0])),
@@ -181,7 +192,6 @@ export class ScreenshotManager extends RefCounted {
     this.registerDisposer(
       this.viewer.display.updateFinished.add(() => {
         this.lastUpdateTimestamp = Date.now();
-        this.throttledSendStatistics();
       }),
     );
     this.registerDisposer(
