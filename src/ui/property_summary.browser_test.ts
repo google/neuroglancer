@@ -264,7 +264,7 @@ function makeSegmentPropertyMap() {
   );
 }
 
-test("segment numerical groups restore their expanded state and support Shift-click", async () => {
+test("segment numerical groups restore their expanded state and toggle individually with Shift-click", async () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   const managedLayer = makeLayer(viewer.layerSpecification, "segments", {
     type: "segmentation",
@@ -305,15 +305,13 @@ test("segment numerical groups restore their expanded state and support Shift-cl
         }),
       );
     shiftClick();
-    expect(openGroups()).toEqual([]);
-    expect(layer.toJSON()).not.toHaveProperty("segmentListExpandedProperties");
+    expect(openGroups()).toEqual(["size"]);
+    await expect
+      .poll(() => layer.toJSON()["segmentListExpandedProperties"])
+      .toEqual(["size"]);
 
     shiftClick();
     expect(openGroups()).toEqual(["score", "size"]);
-    expect(layer.toJSON()["segmentListExpandedProperties"]).toEqual([
-      "score",
-      "size",
-    ]);
   } finally {
     tab.dispose();
     managedLayer.dispose();

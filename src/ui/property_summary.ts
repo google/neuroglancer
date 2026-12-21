@@ -137,42 +137,16 @@ export function registerPropertySummaryDisclosure(
   container: HTMLElement,
   expanded: WatchableValueInterface<string[]>,
 ) {
-  const selector = "details.neuroglancer-property-summary-property";
-  const groups = () => container.querySelectorAll<HTMLDetailsElement>(selector);
   context.registerDisposer(
     expanded.changed.add(() => {
       const ids = new Set(expanded.value);
-      for (const details of groups()) {
+      for (const details of container.querySelectorAll<HTMLDetailsElement>(
+        "details.neuroglancer-property-summary-property",
+      )) {
         details.open = ids.has(details.dataset.propertyId!);
       }
     }),
   );
-  context.registerEventListener(container, "click", (event) => {
-    if (
-      !(event instanceof MouseEvent) ||
-      !event.shiftKey ||
-      !(event.target instanceof Element)
-    ) {
-      return;
-    }
-    const property = event.target.closest("summary")?.parentElement;
-    if (
-      !(property instanceof HTMLDetailsElement) ||
-      !property.matches(selector)
-    ) {
-      return;
-    }
-    event.preventDefault();
-    const open = !property.open;
-    const ids = new Set(expanded.value);
-    for (const details of groups()) {
-      details.open = open;
-      const id = details.dataset.propertyId!;
-      if (open) ids.add(id);
-      else ids.delete(id);
-    }
-    expanded.value = [...ids];
-  });
 }
 
 /** Per-property histogram produced by the data source. */
