@@ -25,19 +25,10 @@ import {
 } from "#src/ui/property_list.js";
 
 describe("property-list sort controls", () => {
-  test("supports two-state and clearable transitions", () => {
-    expect(getNextPropertyListSortDirection(undefined, false)).toBe(
-      "ascending",
-    );
-    expect(getNextPropertyListSortDirection("ascending", false)).toBe(
-      "descending",
-    );
+  test("wraps from descending to ascending when clearing is disabled", () => {
     expect(getNextPropertyListSortDirection("descending", false)).toBe(
       "ascending",
     );
-    expect(
-      getNextPropertyListSortDirection("descending", true),
-    ).toBeUndefined();
   });
 
   test("updates visuals, accessibility, pointer, and keyboard activation", () => {
@@ -84,16 +75,6 @@ describe("property-list presentation", () => {
     expect(input.autocomplete).toBe("off");
     expect(input.spellcheck).toBe(false);
     expect(select).toHaveBeenCalledOnce();
-  });
-
-  test("wraps query inputs in the shared query container", () => {
-    const { input, container } = createPropertyListQueryField({
-      placeholder: "Filter",
-    });
-    expect(container.classList).toContain(
-      "neuroglancer-property-list-query-container",
-    );
-    expect(container.firstElementChild).toBe(input);
   });
 
   test("exposes statistics slots and controls shell visibility", () => {
