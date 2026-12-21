@@ -139,7 +139,9 @@ function asyncMemoizeTests(asyncMemoizeImpl: typeof asyncMemoize) {
     controller.abort("abort reason");
     await expect(promise).rejects.toThrow("abort reason");
 
-    await expect(abortPromise.promise).rejects.toThrow();
+    await expect(abortPromise.promise).rejects.toThrow(
+      "This operation was aborted",
+    );
   });
 }
 
