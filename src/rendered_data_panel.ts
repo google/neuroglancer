@@ -18,6 +18,10 @@ import "#src/rendered_data_panel.css";
 import "#src/noselect.css";
 
 import type { Annotation } from "#src/annotation/index.js";
+import {
+  insertPolylinePointAtMouse,
+  removeHoveredPolylinePoint,
+} from "#src/annotation/polyline.js";
 import { getAnnotationTypeRenderHandler } from "#src/annotation/type_handler.js";
 import type { DisplayContext } from "#src/display_context.js";
 import { RenderedPanel } from "#src/display_context.js";
@@ -81,6 +85,8 @@ export class PickRequest {
 }
 
 const pickRequestInterval = 30;
+
+const ANNOTATION_DRAG_START_DISTANCE_IN_PIXELS = 4;
 
 export abstract class RenderedDataPanel extends RenderedPanel {
   /**
@@ -645,11 +651,21 @@ export abstract class RenderedDataPanel extends RenderedPanel {
             mouseState.pickedOffset,
           );
           const totDeltaVec = vec2.set(vec2.create(), 0, 0);
+          let moved = false;
           if (mouseState.updateUnconditionally()) {
             startRelativeMouseDrag(
               e.detail,
               (_event, deltaX, deltaY) => {
                 vec2.add(totDeltaVec, totDeltaVec, [deltaX, deltaY]);
+                if (!moved) {
+                  if (
+                    vec2.length(totDeltaVec) <
+                    ANNOTATION_DRAG_START_DISTANCE_IN_PIXELS
+                  ) {
+                    return;
+                  }
+                  moved = true;
+                }
                 const layerPoint = new Float32Array(layerRank);
                 matrix.transformPoint(
                   layerPoint,
@@ -695,7 +711,7 @@ export abstract class RenderedDataPanel extends RenderedPanel {
                 annotationLayer.source.update(annotationRef, newAnnotation);
               },
               (_event) => {
-                annotationLayer.source.commit(annotationRef);
+                if (moved) annotationLayer.source.commit(annotationRef);
                 annotationRef.dispose();
               },
             );
@@ -749,28 +765,38 @@ export abstract class RenderedDataPanel extends RenderedPanel {
       annotationTool.complete();
     });
 
-    registerActionListener(element, "undo-annotation-step", () => {
-      const selectedLayer = this.viewer.selectedLayer.layer;
-      if (selectedLayer === undefined) {
-        return;
-      }
-      const userLayer = selectedLayer.layer;
-      if (userLayer === null || userLayer.tool.value === undefined) {
-        return;
-      }
-      const annotationTool = userLayer.tool.value;
-      if (
-        !annotationTool ||
-        !("undo" in annotationTool && typeof annotationTool.undo === "function")
-      ) {
-        StatusMessage.showTemporaryMessage(
-          `The selected layer (${JSON.stringify(
-            selectedLayer.name,
-          )}) does not have annotation tool with complete step.`,
-        );
-        return;
-      }
-      annotationTool.undo();
+    registerActionListener(
+      element,
+      "undo-annotation-step",
+      (event: ActionEvent<KeyboardEvent>) => {
+        const selectedLayer = this.viewer.selectedLayer.layer;
+        const annotationTool = selectedLayer?.layer?.tool.value;
+        if (
+          annotationTool !== undefined &&
+          "undo" in annotationTool &&
+          typeof annotationTool.undo === "function" &&
+          annotationTool.undo() === true
+        ) {
+          return;
+        }
+        if (event.detail.repeat) return;
+        if (removeHoveredPolylinePoint(this.viewer.mouseState)) return;
+        if (
+          selectedLayer !== undefined &&
+          annotationTool !== undefined &&
+          !("undo" in annotationTool)
+        ) {
+          StatusMessage.showTemporaryMessage(
+            `The selected layer (${JSON.stringify(
+              selectedLayer.name,
+            )}) does not have annotation tool with undo step.`,
+          );
+        }
+      },
+    );
+
+    registerActionListener(element, "insert-annotation-addition", () => {
+      insertPolylinePointAtMouse(this.viewer.mouseState);
     });
 
     registerActionListener(
