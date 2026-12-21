@@ -29,6 +29,6 @@ describe("skeleton/decode_swc_skeleton", () => {
     const improperSwc = "# test poorly-formatted swc data 1 2 3 4 5 6";
     expect(() => {
       decodeSwcSkeletonChunk(chunk, improperSwc);
-    }).toThrow();
+    }).toThrow("ERROR parsing swc data");
   });
 });

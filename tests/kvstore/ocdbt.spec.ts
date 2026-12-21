@@ -1684,12 +1684,15 @@ describe("version specifier parsing", () => {
   });
 
   describe("invalid", () => {
-    test.for(["v0", "", "v", "v18446744073709551616", "2025-01-01T01:23:4Z"])(
-      "%s",
-      (version) => {
-        expect(() => parseVersion(version)).toThrow();
-      },
-    );
+    test.for([
+      ["v0", "Invalid OCDBT version specifier"],
+      ["", "Invalid OCDBT version specifier"],
+      ["v", "Invalid OCDBT version specifier"],
+      ["v18446744073709551616", "Invalid generation number"],
+      ["2025-01-01T01:23:4Z", "Invalid OCDBT version specifier"],
+    ])("%s", ([version, message]) => {
+      expect(() => parseVersion(version)).toThrow(message);
+    });
   });
 });
 

@@ -285,8 +285,12 @@ describe("ref spec parsing", () => {
   });
 
   describe("invalid", () => {
-    test.for(["branch.", "b", "ZZZZZZZZZZZ"])("%s", (version) => {
-      expect(() => parseRefSpec(version)).toThrow();
+    test.for([
+      ["branch.", "Invalid branch name"],
+      ["b", "Invalid ref spec"],
+      ["ZZZZZZZZZZZ", "Invalid ref spec"],
+    ])("%s", ([version, message]) => {
+      expect(() => parseRefSpec(version)).toThrow(message);
     });
   });
 });
