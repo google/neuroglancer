@@ -25,11 +25,7 @@ import type {
 } from "#src/python_integration/screenshots.js";
 import { SliceViewPanel } from "#src/sliceview/panel.js";
 import { StatusMessage } from "#src/status.js";
-import {
-  columnSpecifications,
-  getChunkSourceIdentifier,
-  getFormattedNames,
-} from "#src/ui/statistics.js";
+import { columnSpecifications } from "#src/ui/statistics.js";
 import { RefCounted } from "#src/util/disposable.js";
 import { saveBlobToFile } from "#src/util/file_download.js";
 import { NullarySignal, Signal } from "#src/util/signal.js";
@@ -132,24 +128,12 @@ export class ScreenshotManager extends RefCounted {
           if (calledAgain && !this.wasDisposed) this.throttledSendStatistics();
         });
       if (this.wasDisposed) return;
-      const formattedNames = getFormattedNames(
-        Array.from(map, (x) => getChunkSourceIdentifier(x[0])),
-      );
-      let i = 0;
-      const rows: any[] = [];
+      // Only the totals over all chunk sources are reported.
       const sumStatistics = new Float64Array(numChunkStatistics);
-      for (const [source, statistics] of map) {
+      for (const statistics of map.values()) {
         for (let i = 0; i < numChunkStatistics; ++i) {
           sumStatistics[i] += statistics[i];
         }
-        const row: any = {};
-        row.id = getChunkSourceIdentifier(source);
-        row.distinctId = formattedNames[i];
-        for (const column of columnSpecifications) {
-          row[column.key] = column.getter(statistics);
-        }
-        ++i;
-        rows.push(row);
       }
       const total: any = {};
       for (const column of columnSpecifications) {
