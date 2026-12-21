@@ -301,13 +301,16 @@ async function resolveOmeMultiscale(
 ): Promise<ZarrMultiscaleInfo> {
   const scaleZarrMetadata = await Promise.all(
     multiscale.scales.map(async (scale) => {
+      // The multiscale metadata gives each scale's dimension names, units and transform, so
+      // per-array attributes (`.zattrs` in zarr v2) are not needed; `expectedNodeType: "array"`
+      // skips them.
       const metadata = await getMetadata(sharedKvStoreContext, scale.url, {
         ...options,
         expectedNodeType: "array",
       });
       if (metadata === undefined) {
         throw new Error(
-          `zarr v{zarrVersion} array metadata not found at ${scale.url}`,
+          `zarr v${options.zarrVersion} array metadata not found at ${scale.url}`,
         );
       }
       return metadata as ArrayMetadata;
@@ -379,11 +382,14 @@ async function getMetadata(
   url: string,
   options: {
     zarrVersion?: 2 | 3 | undefined;
+    // If `"array"`, zarr v2 `.zattrs` is not read: the returned metadata has no user
+    // attributes, dimension names or dimension units.
     expectedNodeType?: NodeType | undefined;
     explicitDimensionSeparator?: DimensionSeparator | undefined;
   } & Partial<ProgressOptions>,
 ): Promise<Metadata | undefined> {
   if (options.zarrVersion === 2) {
+    const skipAttributes = options.expectedNodeType === "array";
     const [zarray, zattrs] = await Promise.all([
       getJsonResource(
         sharedKvStoreContext,
@@ -391,12 +397,14 @@ async function getMetadata(
         "zarr v2 array metadata",
         options,
       ),
-      getJsonResource(
-        sharedKvStoreContext,
-        joinBaseUrlAndPath(url, ".zattrs"),
-        "zarr v2 attributes",
-        options,
-      ),
+      skipAttributes
+        ? undefined
+        : getJsonResource(
+            sharedKvStoreContext,
+            joinBaseUrlAndPath(url, ".zattrs"),
+            "zarr v2 attributes",
+            options,
+          ),
     ]);
     if (zarray === undefined) {
       if (zattrs === undefined) {
