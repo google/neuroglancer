@@ -32,6 +32,7 @@ import { projectPointToLineSegment } from "#src/util/geom.js";
 import {
   defineCircleShader,
   drawCircles,
+  glsl_getCircleTotalDiameter,
   initializeCircleShader,
   VERTICES_PER_CIRCLE,
 } from "#src/webgl/circles.js";
@@ -47,6 +48,14 @@ import { defineVertexId, VertexIdHelper } from "#src/webgl/vertex_id.js";
 const FULL_OBJECT_PICK_OFFSET = 0;
 const ENDPOINTS_PICK_OFFSET = FULL_OBJECT_PICK_OFFSET + 1;
 const PICK_IDS_PER_INSTANCE = ENDPOINTS_PICK_OFFSET + 2;
+const ENDPOINT_FEATHER_WIDTH_IN_PIXELS = 0.5;
+
+// Used by the edge shader too, to clip the line under the marker.
+const glsl_endpointMarkerDefaults = `
+const float ENDPOINT_MARKER_DEFAULT_DIAMETER = 5.0;
+const float ENDPOINT_MARKER_DEFAULT_BORDER_WIDTH = 1.0;
+const vec4 ENDPOINT_MARKER_DEFAULT_COLOR = vec4(0.0);
+`;
 
 function defineNoOpEndpointMarkerSetters(builder: ShaderBuilder) {
   builder.addVertexCode(`
@@ -87,13 +96,32 @@ class RenderHelper extends AnnotationRenderHelper {
     (builder: ShaderBuilder) => {
       const { rank } = this;
       this.defineShader(builder);
-      defineLineShader(builder);
+      defineLineShader(builder, { endpointClipping: true });
+      builder.addVertexCode(glsl_getCircleTotalDiameter);
+      builder.addVertexCode(glsl_endpointMarkerDefaults);
       builder.addVarying(`highp float[${rank}]`, "vModelPosition");
       builder.addVertexCode(`
 float ng_LineWidth;
-`);
-      defineNoOpEndpointMarkerSetters(builder);
-      builder.addVertexCode(`
+vec2 ng_lineClipMarkerDiameters;
+vec2 ng_lineClipMarkerBorderWidths;
+vec2 ng_lineClipMarkerFillAlphas;
+void setLineEndpointMarkerSize(float startSize, float endSize) {
+  ng_lineClipMarkerDiameters = vec2(startSize, endSize);
+}
+void setLineEndpointMarkerBorderWidth(float startSize, float endSize) {
+  ng_lineClipMarkerBorderWidths = vec2(startSize, endSize);
+}
+void setLineEndpointMarkerColor(vec4 startColor, vec4 endColor) {
+  ng_lineClipMarkerFillAlphas = vec2(startColor.a, endColor.a);
+}
+void setLineEndpointMarkerBorderColor(vec4 startColor, vec4 endColor) {}
+// The radius the endpoint marker hides, or zero when its interior is transparent.
+float getLineClipRadius(int endpoint) {
+  if (ng_lineClipMarkerFillAlphas[endpoint] == 0.0) return 0.0;
+  return 0.5 * getCircleTotalDiameter(ng_lineClipMarkerDiameters[endpoint],
+                                      ng_lineClipMarkerBorderWidths[endpoint],
+                                      ${ENDPOINT_FEATHER_WIDTH_IN_PIXELS});
+}
 void setSingleLineWidth(float width) {
   ng_LineWidth = width;
 }
@@ -108,11 +136,16 @@ for (int i = 0; i < ${rank}; ++i) {
   vModelPosition[i] = mix(modelPositionA[i], modelPositionB[i], getLineEndpointCoefficient());
 }
 ng_LineWidth = 1.0;
+ng_lineClipMarkerDiameters = vec2(ENDPOINT_MARKER_DEFAULT_DIAMETER);
+ng_lineClipMarkerBorderWidths = vec2(ENDPOINT_MARKER_DEFAULT_BORDER_WIDTH);
+ng_lineClipMarkerFillAlphas = vec2(ENDPOINT_MARKER_DEFAULT_COLOR.a);
 vColor = vec4(0.0, 0.0, 0.0, 0.0);
 ${this.invokeUserMain}
 emitLine(uModelViewProjection * vec4(projectModelVectorToSubspace(modelPositionA), 1.0),
          uModelViewProjection * vec4(projectModelVectorToSubspace(modelPositionB), 1.0),
-         ng_LineWidth);
+         ng_LineWidth,
+         getLineClipRadius(0),
+         getLineClipRadius(1));
 ${this.setPartIndex(builder)};
 `);
       builder.setFragmentMain(`
@@ -132,6 +165,7 @@ emitAnnotation(vec4(vColor.rgb, vColor.a * getLineAlpha() *
       defineCircleShader(builder, this.targetIsSliceView);
       builder.addVarying("highp float", "vClipCoefficient");
       builder.addVarying("highp vec4", "vBorderColor");
+      builder.addVertexCode(glsl_endpointMarkerDefaults);
       defineNoOpLineSetters(builder);
       builder.addVertexCode(`
 float ng_markerDiameter;
@@ -159,10 +193,10 @@ for (int i = 0; i < ${rank}; ++i) {
   modelPosition[i] = mix(modelPosition[i], modelPositionB[i], float(getEndpointIndex()));
 }
 vClipCoefficient = getSubspaceClipCoefficient(modelPosition);
-vColor = vec4(0.0, 0.0, 0.0, 0.0);
+vColor = ENDPOINT_MARKER_DEFAULT_COLOR;
 vBorderColor = vec4(0.0, 0.0, 0.0, 1.0);
-ng_markerDiameter = 5.0;
-ng_markerBorderWidth = 1.0;
+ng_markerDiameter = ENDPOINT_MARKER_DEFAULT_DIAMETER;
+ng_markerBorderWidth = ENDPOINT_MARKER_DEFAULT_BORDER_WIDTH;
 ${this.invokeUserMain}
 emitCircle(uModelViewProjection * vec4(projectModelVectorToSubspace(modelPosition), 1.0), ng_markerDiameter, ng_markerBorderWidth);
 ${this.setPartIndex(builder, "uint(getEndpointIndex()) + 1u")};
@@ -212,7 +246,7 @@ emitAnnotation(color);
       initializeCircleShader(
         shader,
         context.renderContext.projectionParameters,
-        { featherWidthInPixels: 0.5 },
+        { featherWidthInPixels: ENDPOINT_FEATHER_WIDTH_IN_PIXELS },
       );
       drawCircles(shader.gl, 2, context.count);
     });
