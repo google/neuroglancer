@@ -8,6 +8,8 @@
   "rules": {
     // Seems to be buggy
     "no-loss-of-precision": "off",
+    // Reports reachable code after `while (true)` and labeled `continue`.
+    "no-unreachable": "off",
     "import/no-cycle": "error",
     "import/first": "error",
     "no-unsafe-finally": "off",
@@ -37,6 +39,8 @@
     "vitest/valid-expect": "off",
     "vitest/no-conditional-expect": "off",
     "vitest/valid-describe-callback": "off",
+    "vitest/valid-title": "off",
+    "vitest/require-mock-type-parameters": "off",
     "@typescript-eslint/no-unsafe-declaration-merging": "off",
   },
   "overrides": [
