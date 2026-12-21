@@ -270,6 +270,7 @@ export class ScreenshotDialog extends FramedDialog {
 
   private throttledUpdateTableStatistics = this.registerCancellable(
     throttle(() => {
+      this.screenshotManager.throttledSendStatistics();
       this.populateLayerResolutionTable();
       this.handleScreenshotResize();
       this.populatePanelResolutionTable();

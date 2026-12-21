@@ -98,9 +98,8 @@ async function extractViewportScreenshot(
 }
 
 /**
- * Manages the screenshot functionality from the viewer viewer.
+ * Manages the screenshot functionality from the viewer.
  *
- * Responsible for linking up the Python screenshot tool with the viewer, and handling the screenshot process.
  * The screenshot manager provides information about updates in the screenshot process, and allows for the screenshot to be taken and saved.
  * The screenshot UI menu listens to the signals emitted by the screenshot manager to update the UI.
  */
@@ -181,7 +180,6 @@ export class ScreenshotManager extends RefCounted {
     this.registerDisposer(
       this.viewer.display.updateFinished.add(() => {
         this.lastUpdateTimestamp = Date.now();
-        this.throttledSendStatistics();
       }),
     );
     this.registerDisposer(
