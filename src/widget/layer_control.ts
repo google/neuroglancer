@@ -72,14 +72,20 @@ export interface LayerControlDefinition<
     LayerControlLabelOptions<LayerType>,
     LayerControlFactory<LayerType, ControlType> {}
 
+function isSingleFormControl(element: HTMLElement) {
+  return (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLSelectElement ||
+    element instanceof HTMLButtonElement
+  );
+}
+
 function makeControl<LayerType extends UserLayer>(
   context: RefCounted,
   layer: LayerType,
   options: LayerControlDefinition<LayerType>,
   visibility: WatchableVisibilityPriority,
 ) {
-  const controlContainer = document.createElement("label");
-  controlContainer.classList.add("neuroglancer-layer-control-container");
   const labelContainer = document.createElement("div");
   labelContainer.classList.add("neuroglancer-layer-control-label-container");
   const label = document.createElement("div");
@@ -94,7 +100,6 @@ function makeControl<LayerType extends UserLayer>(
   if (options.title) {
     label.title = options.title;
   }
-  controlContainer.appendChild(labelContainer);
 
   const { control, controlElement } = options.makeControl(layer, context, {
     labelContainer,
@@ -110,6 +115,13 @@ function makeControl<LayerType extends UserLayer>(
     event.stopPropagation();
     event.preventDefault();
   });
+  // A <label> passes each click inside it to its first form control.
+  // Around a composite widget, a click or the end of a drag would focus an unrelated input.
+  const controlContainer = document.createElement(
+    isSingleFormControl(controlElement) ? "label" : "div",
+  );
+  controlContainer.classList.add("neuroglancer-layer-control-container");
+  controlContainer.appendChild(labelContainer);
   controlContainer.appendChild(controlElement);
   return {
     controlContainer,
