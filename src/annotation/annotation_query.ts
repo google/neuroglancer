@@ -47,8 +47,8 @@ import type {
 } from "#src/ui/property_summary.js";
 import { DataType } from "#src/util/data_type.js";
 import type { DataTypeInterval } from "#src/util/lerp.js";
-import { computePropertyHistogram } from "#src/util/property_histogram.js";
 import { defaultDataTypeRange } from "#src/util/lerp.js";
+import { computePropertyHistogram } from "#src/util/property_histogram.js";
 import { formatValueWithUnit, pickDisplayUnit } from "#src/util/si_units.js";
 
 // ============================================================================

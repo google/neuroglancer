@@ -16,8 +16,8 @@
 
 import { expect, test } from "vitest";
 import { DisplayContext } from "#src/display_context.js";
-import { makeLayer } from "#src/layer/index.js";
 import { AnnotationUserLayer } from "#src/layer/annotation/index.js";
+import { makeLayer } from "#src/layer/index.js";
 import { SegmentationUserLayer } from "#src/layer/segmentation/index.js";
 import {
   PreprocessedSegmentPropertyMap,
