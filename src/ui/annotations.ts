@@ -94,7 +94,6 @@ import {
   registerCallbackWhenSegmentationDisplayStateChanged,
   SegmentWidgetFactory,
 } from "#src/segmentation_display_state/frontend.js";
-import type { NumericalPropertyConstraint } from "#src/segmentation_display_state/property_map.js";
 import {
   ElementVisibilityFromTrackableBoolean,
   TrackableBoolean,
@@ -160,7 +159,6 @@ import {
   KeyboardEventBinder,
   registerActionListener,
 } from "#src/util/keyboard_bindings.js";
-import type { DataTypeInterval } from "#src/util/lerp.js";
 import * as matrix from "#src/util/matrix.js";
 import { MouseEventBinder } from "#src/util/mouse_bindings.js";
 import { nearlyEqual } from "#src/util/number.js";
@@ -325,6 +323,229 @@ interface AnnotationLayerViewAttachedState {
   listOffset: number;
 }
 
+type AnnotationQueryLayer = Pick<
+  UserLayer,
+  "manager" | "localCoordinateSpace"
+> & {
+  annotationStates: MergedAnnotationStates;
+  listLoadedAnnotations: TrackableBoolean;
+};
+
+function getAnnotationDimensions(layer: AnnotationQueryLayer) {
+  const globalCoordinateSpace = layer.manager.root.coordinateSpace.value;
+  const localCoordinateSpace = layer.localCoordinateSpace.value;
+  const globalDimensionIndices: number[] = [];
+  const localDimensionIndices: number[] = [];
+  for (const [space, indices, key] of [
+    [
+      globalCoordinateSpace,
+      globalDimensionIndices,
+      "globalToRenderLayerDimensions",
+    ],
+    [
+      localCoordinateSpace,
+      localDimensionIndices,
+      "localToRenderLayerDimensions",
+    ],
+  ] as const) {
+    for (let dim = 0; dim < space.rank; ++dim) {
+      if (
+        layer.annotationStates.states.some((state) => {
+          const transform = state.transform.value;
+          return transform.error === undefined && transform[key][dim] !== -1;
+        })
+      ) {
+        indices.push(dim);
+      }
+    }
+  }
+  return {
+    globalCoordinateSpace,
+    localCoordinateSpace,
+    globalDimensionIndices,
+    localDimensionIndices,
+  };
+}
+
+function getAnnotationQueryData(layer: AnnotationQueryLayer) {
+  const dimensions = getAnnotationDimensions(layer);
+  const {
+    globalCoordinateSpace,
+    localCoordinateSpace,
+    globalDimensionIndices,
+    localDimensionIndices,
+  } = dimensions;
+  const globalNames = globalDimensionIndices.map(
+    (i) => globalCoordinateSpace.names[i],
+  );
+  const localNames = localDimensionIndices.map(
+    (i) => localCoordinateSpace.names[i],
+  );
+  const coordDimNames = [...globalNames, ...localNames];
+  const specs = new Map<string, AnnotationPropertySpec>();
+  const annotationsByState = new Map<AnnotationLayerState, Annotation[]>();
+  const rows: {
+    state: AnnotationLayerState;
+    annotation: Annotation;
+    chunkTransform: ChunkTransformParameters;
+  }[] = [];
+  const loadedCounts = { shown: 0, total: 0, totalIsLowerBound: false };
+  let isMutable = false;
+  for (const state of layer.annotationStates.states) {
+    const { source } = state;
+    for (const prop of source.properties.value) {
+      if (
+        prop.type !== "rgb" &&
+        prop.type !== "rgba" &&
+        !specs.has(prop.identifier)
+      ) {
+        specs.set(prop.identifier, prop);
+      }
+    }
+    const chunkTransform = state.chunkTransform.value;
+    if (chunkTransform.error !== undefined) continue;
+    let annotations: Annotation[];
+    if (source instanceof AnnotationSource) {
+      annotations = Array.from(source);
+      isMutable ||= !source.readonly;
+    } else if (
+      source instanceof MultiscaleAnnotationSource &&
+      layer.listLoadedAnnotations.value
+    ) {
+      const loaded = source.getLoadedAnnotations(Infinity);
+      annotations = loaded.annotations;
+      loadedCounts.shown += annotations.length;
+      loadedCounts.total += loaded.totalLoaded;
+      loadedCounts.totalIsLowerBound ||= loaded.totalLoadedIsLowerBound;
+    } else {
+      annotations = [];
+    }
+    annotationsByState.set(state, annotations);
+    for (const annotation of annotations) {
+      rows.push({ state, annotation, chunkTransform });
+    }
+  }
+  const derivedAnalysis = analyzeDerivedProperties({
+    ...dimensions,
+    annotations: rows.map(({ annotation, chunkTransform }) => ({
+      id: annotation.id,
+      annotation,
+      chunkTransform,
+    })),
+  });
+  const schema = buildAnnotationQuerySchema(
+    Array.from(specs.values()),
+    coordDimNames.map((id) => ({ id, description: `${id} coordinate` })),
+    {
+      identifier: "type",
+      enumValues: [0, 1, 2, 3, 4],
+      enumLabels: ["point", "line", "bbox", "ellipsoid", "polyline"],
+    },
+    derivedAnalysis.schemas,
+  );
+  const items = buildAnnotationQueryItems(
+    rows.map(({ state, annotation, chunkTransform }) => {
+      const { globalToRenderLayerDimensions, localToRenderLayerDimensions } =
+        chunkTransform.modelTransform;
+      const positions: Float32Array[] = [];
+      let ellipsoidRadii: Float32Array | undefined;
+      visitTransformedAnnotationGeometry(
+        annotation,
+        chunkTransform,
+        (pos, isVector) => {
+          if (!isVector) {
+            positions.push(pos);
+          } else if (positions.length === 1) {
+            ellipsoidRadii = pos;
+          }
+        },
+      );
+      const coordValues = new Map<string, number>();
+      const coordBounds = new Map<string, [number, number]>();
+      const addCoords = (
+        dims: number[],
+        layerDims: readonly number[],
+        names: string[],
+      ) => {
+        if (positions.length === 0) return;
+        for (let i = 0; i < dims.length; ++i) {
+          const dim = layerDims[dims[i]];
+          if (dim === -1) continue;
+          let min = Infinity;
+          let max = -Infinity;
+          for (const pos of positions) {
+            const value = pos[dim];
+            if (value < min) min = value;
+            if (value > max) max = value;
+          }
+          if (ellipsoidRadii !== undefined) {
+            const radius = Math.abs(ellipsoidRadii[dim]);
+            min -= radius;
+            max += radius;
+          }
+          coordValues.set(names[i], (min + max) / 2);
+          coordBounds.set(names[i], [min, max]);
+        }
+      };
+      addCoords(
+        globalDimensionIndices,
+        globalToRenderLayerDimensions,
+        globalNames,
+      );
+      addCoords(
+        localDimensionIndices,
+        localToRenderLayerDimensions,
+        localNames,
+      );
+      return {
+        annotation: {
+          description: annotation.description ?? undefined,
+          properties: annotation.properties,
+        },
+        propSpecs: state.source.properties.value,
+        coordValues,
+        coordBounds,
+        annotationType: annotation.type,
+        derivedValues: derivedAnalysis.valuesByAnnotationId.get(annotation.id),
+      };
+    }),
+  );
+  const observedBounds = schema.numericProps.map((prop) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const item of items) {
+      const value = item.values.get(prop.identifier);
+      if (typeof value !== "number" || Number.isNaN(value)) continue;
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return undefined;
+    return (prop.bounds = [min, max]);
+  });
+  const schemaKey = [
+    ...Array.from(specs.values(), (s) => `${s.identifier}:${s.type}`),
+    ...globalNames.map((name) => `g:${name}`),
+    ...localNames.map((name) => `l:${name}`),
+    ...derivedAnalysis.schemas.map(
+      (s) =>
+        `d:${s.identifier}:${s.baseUnit}:${s.applicableAnnotationTypes?.join(",")}`,
+    ),
+  ].join(",");
+  return {
+    annotationsByState,
+    rows,
+    items,
+    schema,
+    schemaKey,
+    observedBounds,
+    coordFieldIds: new Set(coordDimNames),
+    declaredPropertyIds: new Set(specs.keys()),
+    derivedAnalysis,
+    loadedCounts,
+    isMutable,
+  };
+}
+
 export class AnnotationLayerView extends AccordionTab {
   private previousSelectedState:
     | {
@@ -467,14 +688,10 @@ export class AnnotationLayerView extends AccordionTab {
   private numDimColumns = 0;
   private shownColumns: readonly AnnotationListColumn[] = [];
   private idToFlatIndex = new Map<string, number>();
-  private annotationQueryText = new WatchableValue<string>("");
   private queryInput!: HTMLInputElement;
   private updateQueryErrors: ReturnType<
     typeof createPropertyListQueryField
   >["updateErrors"];
-  private annotationNumericalConstraints: NumericalPropertyConstraint[] = [];
-  private annotationEnumConstraints: AnnotationEnumConstraint[] = [];
-  private annotationBoolConstraints: AnnotationBoolConstraint[] = [];
   private annotationQueryResult = new WatchableValue<
     AnnotationQueryResult | undefined
   >(undefined);
@@ -482,7 +699,7 @@ export class AnnotationLayerView extends AccordionTab {
   private annotationQuerySchema: AnnotationQuerySchema =
     buildAnnotationQuerySchema([]);
   private annotationQuerySchemaKey = "";
-  private coordDimNames: string[] = [];
+  private coordFieldIds: ReadonlySet<string> = new Set();
   private derivedAnalysis: DerivedAnalysisResult | undefined;
   private queryStatistics = createPropertyListStatisticsShell();
   private queryStatisticsElement = this.queryStatistics.count;
@@ -493,11 +710,6 @@ export class AnnotationLayerView extends AccordionTab {
   private derivedWarningElement = document.createElement("div");
   private loadedNoticeElement = document.createElement("div");
   private listLoadedAnnotationsLabel = document.createElement("label");
-  private loadedAnnotationCounts = {
-    shown: 0,
-    total: 0,
-    totalIsLowerBound: false,
-  };
   private numericalPropertiesSummary: NumericalPropertiesSummary | undefined;
   private numericalDataSource: NumericalSummaryDataSource | undefined;
   private numericalBoundsInitialized = false;
@@ -529,40 +741,8 @@ export class AnnotationLayerView extends AccordionTab {
   };
 
   private updateCoordinateSpace() {
-    const localCoordinateSpace = this.layer.localCoordinateSpace.value;
-    const globalCoordinateSpace = this.layer.manager.root.coordinateSpace.value;
-    const globalDimensionIndices: number[] = [];
-    const localDimensionIndices: number[] = [];
-    for (
-      let globalDim = 0, globalRank = globalCoordinateSpace.rank;
-      globalDim < globalRank;
-      ++globalDim
-    ) {
-      if (
-        this.annotationStates.states.some((state) => {
-          const transform = state.transform.value;
-          if (transform.error !== undefined) return false;
-          return transform.globalToRenderLayerDimensions[globalDim] !== -1;
-        })
-      ) {
-        globalDimensionIndices.push(globalDim);
-      }
-    }
-    for (
-      let localDim = 0, localRank = localCoordinateSpace.rank;
-      localDim < localRank;
-      ++localDim
-    ) {
-      if (
-        this.annotationStates.states.some((state) => {
-          const transform = state.transform.value;
-          if (transform.error !== undefined) return false;
-          return transform.localToRenderLayerDimensions[localDim] !== -1;
-        })
-      ) {
-        localDimensionIndices.push(localDim);
-      }
-    }
+    const { localDimensionIndices, globalDimensionIndices } =
+      getAnnotationDimensions(this.layer);
     this.localDimensionIndices = localDimensionIndices;
     this.globalDimensionIndices = globalDimensionIndices;
     ++this.curCoordinateSpaceGeneration;
@@ -835,9 +1015,14 @@ export class AnnotationLayerView extends AccordionTab {
       }, 200),
     );
     queryInput.addEventListener("input", () => {
-      this.annotationQueryText.value = queryInput.value;
-      debouncedQuery();
+      this.layer.annotationListQuery.value = queryInput.value;
     });
+    this.registerDisposer(
+      this.layer.annotationListQuery.changed.add(() => {
+        queryInput.value = this.layer.annotationListQuery.value;
+        debouncedQuery();
+      }),
+    );
 
     // Ensure NumericalPropertiesSummary is disposed on cleanup.
     this.registerDisposer(() => {
@@ -927,17 +1112,7 @@ export class AnnotationLayerView extends AccordionTab {
     if (persistedSort !== null) {
       this.sortState = persistedSort;
     }
-    const persistedQuery = this.layer.annotationListQuery.value;
-    if (persistedQuery !== "") {
-      this.annotationQueryText.value = persistedQuery;
-      this.queryInput.value = persistedQuery;
-    }
-    // Keep layer.annotationListQuery in sync whenever the text box changes.
-    this.registerDisposer(
-      this.annotationQueryText.changed.add(() => {
-        this.layer.annotationListQuery.value = this.annotationQueryText.value;
-      }),
-    );
+    this.queryInput.value = this.layer.annotationListQuery.value;
     this.registerDisposer(
       this.layer.listLoadedAnnotations.changed.add(this.forceUpdateView),
     );
@@ -1540,35 +1715,21 @@ export class AnnotationLayerView extends AccordionTab {
     this.queryStatistics.setVisible(visible);
   }
 
-  private syncNumericalBounds() {
+  private syncNumericalBounds(
+    observedBounds: ReturnType<typeof getAnnotationQueryData>["observedBounds"],
+  ) {
     const { numericalDataSource, numericalPropertiesSummary } = this;
     if (!numericalDataSource || !numericalPropertiesSummary) return;
-    const items = this.annotationQueryItems;
     const { properties } = numericalDataSource;
     const windowWatchable = numericalPropertiesSummary.bounds.window;
     let windowUpdated = false;
     for (let i = 0; i < properties.length; i++) {
       const prop = properties[i];
-      let min = Infinity;
-      let max = -Infinity;
-      for (const item of items) {
-        const v = item.values.get(prop.id);
-        if (typeof v === "number" && !Number.isNaN(v)) {
-          if (v < min) min = v;
-          if (v > max) max = v;
-        }
-      }
-      if (!isFinite(min) || !isFinite(max)) continue;
-      const newBounds = [min, max] as [number, number];
-      prop.bounds = newBounds;
-      // Keep schema bounds in sync so parseAnnotationQuery accepts constraint
-      // values within the actual data range (not the initial [0,1] default).
-      const schemaProp = this.annotationQuerySchema.numericProps[i];
-      if (schemaProp !== undefined) {
-        schemaProp.bounds = newBounds as DataTypeInterval;
-      }
+      const bounds = observedBounds[i];
+      if (bounds === undefined) continue;
+      prop.bounds = bounds;
       if (!this.numericalBoundsInitialized) {
-        windowWatchable.value[i] = newBounds;
+        windowWatchable.value[i] = bounds;
         windowUpdated = true;
       }
     }
@@ -1629,12 +1790,7 @@ export class AnnotationLayerView extends AccordionTab {
       schemaEnumLabelMap,
     );
     this.queryInput.value = text;
-    this.annotationQueryText.value = text;
-    // After writing all state into text, the separate GUI constraint arrays are
-    // no longer needed — the text parse will reconstruct them in updateView().
-    this.annotationNumericalConstraints = [];
-    this.annotationEnumConstraints = [];
-    this.annotationBoolConstraints = [];
+    this.layer.annotationListQuery.value = text;
   }
 
   private setNumericalSummaryQuery = (query: NumericalSummaryQuery) => {
@@ -1727,7 +1883,7 @@ export class AnnotationLayerView extends AccordionTab {
                 ),
                 sortBy: [],
               },
-              new Set(this.coordDimNames),
+              this.coordFieldIds,
             );
       const availableCounts = new Map<number, number>();
       const optionIndices = optionResult.indices!;
@@ -2069,182 +2225,34 @@ export class AnnotationLayerView extends AccordionTab {
       return;
     }
 
-    let isMutable = false;
-    this.loadedAnnotationCounts.shown = 0;
-    this.loadedAnnotationCounts.total = 0;
-    this.loadedAnnotationCounts.totalIsLowerBound = false;
+    const data = this.layer.getAnnotationListQueryData();
     const { listElements } = this;
     listElements.length = 0;
-    for (const [state, info] of this.attachedAnnotationStates) {
-      if (state.chunkTransform.value.error !== undefined) continue;
-      const { source } = state;
-      let annotations: Annotation[];
-      if (source instanceof AnnotationSource) {
-        annotations = Array.from(source);
-        if (!source.readonly) isMutable = true;
-      } else if (
-        source instanceof MultiscaleAnnotationSource &&
-        this.layer.listLoadedAnnotations.value
-      ) {
-        const loaded = source.getLoadedAnnotations(Infinity);
-        annotations = loaded.annotations;
-        this.loadedAnnotationCounts.shown += loaded.annotations.length;
-        this.loadedAnnotationCounts.total += loaded.totalLoaded;
-        this.loadedAnnotationCounts.totalIsLowerBound ||=
-          loaded.totalLoadedIsLowerBound;
-      } else {
-        annotations = [];
-      }
+    for (const [state, annotations] of data.annotationsByState) {
+      const info = this.attachedAnnotationStates.get(state)!;
       info.annotations = annotations;
       const { idToIndex } = info;
       idToIndex.clear();
       for (let i = 0, length = annotations.length; i < length; ++i) {
         idToIndex.set(annotations[i].id, i);
       }
-      for (const annotation of annotations) {
-        listElements.push({ state, annotation });
-      }
     }
-    // Build annotation query schema (rebuild when property specs or coordinate dims change).
-    const allSpecs = this.getAllPropertySpecs();
-    const globalCoordSpace = this.layer.manager.root.coordinateSpace.value;
-    const localCoordSpace = this.layer.localCoordinateSpace.value;
-    const globalCoordNames = this.globalDimensionIndices.map(
-      (i) => globalCoordSpace.names[i],
-    );
-    const localCoordNames = this.localDimensionIndices.map(
-      (i) => localCoordSpace.names[i],
-    );
-    // Compute derived geometric properties (length, volume, ...) live from the
-    // loaded annotations' geometry, taking the coordinate transform into account.
-    this.derivedAnalysis = analyzeDerivedProperties({
-      annotations: listElements.flatMap(({ state, annotation }) => {
-        const chunkTransform = state.chunkTransform.value;
-        if (chunkTransform.error !== undefined) return [];
-        return [{ id: annotation.id, annotation, chunkTransform }];
-      }),
-      globalCoordinateSpace: globalCoordSpace,
-      localCoordinateSpace: localCoordSpace,
-      globalDimensionIndices: this.globalDimensionIndices,
-      localDimensionIndices: this.localDimensionIndices,
-    });
-    const derivedSchemas = this.derivedAnalysis.schemas;
-    this.updateDerivedWarning(this.derivedAnalysis.warning);
-    // Publish to the shared display state so the selection-details panel (rendered
-    // by the layer, not this view) can show the same derived metrics.
-    this.displayState.derivedProperties = this.derivedAnalysis;
-    const schemaKey = [
-      ...allSpecs.map((s) => `${s.identifier}:${s.type}`),
-      ...globalCoordNames.map((n) => `g:${n}`),
-      ...localCoordNames.map((n) => `l:${n}`),
-      ...derivedSchemas.map(
-        (s) =>
-          `d:${s.identifier}:${s.baseUnit}:${s.applicableAnnotationTypes?.join(",")}`,
-      ),
-    ].join(",");
-    if (schemaKey !== this.annotationQuerySchemaKey) {
-      this.annotationQuerySchemaKey = schemaKey;
-      this.coordDimNames = [...globalCoordNames, ...localCoordNames];
-      const coordDims = this.coordDimNames.map((name) => ({
-        id: name,
-        description: `${name} coordinate`,
-      }));
-      this.annotationQuerySchema = buildAnnotationQuerySchema(
-        allSpecs,
-        coordDims,
-        {
-          identifier: "type",
-          enumValues: [0, 1, 2, 3, 4],
-          enumLabels: ["point", "line", "bbox", "ellipsoid", "polyline"],
-        },
-        derivedSchemas,
-      );
-      this.rebuildNumericalSummary(
-        new Set(allSpecs.map((spec) => spec.identifier)),
-      );
+    this.derivedAnalysis = data.derivedAnalysis;
+    this.updateDerivedWarning(data.derivedAnalysis.warning);
+    this.displayState.derivedProperties = data.derivedAnalysis;
+    this.annotationQuerySchema = data.schema;
+    this.annotationQueryItems = data.items;
+    this.coordFieldIds = data.coordFieldIds;
+    if (data.schemaKey !== this.annotationQuerySchemaKey) {
+      this.annotationQuerySchemaKey = data.schemaKey;
+      this.rebuildNumericalSummary(data.declaredPropertyIds);
       // Derived schema set changed (relevance / units): refresh column headers
       // on the next pass so shown derived columns get correct unit labels.
       ++this.curColumnConfigGeneration;
     }
-    this.annotationQueryItems = buildAnnotationQueryItems(
-      listElements.map(({ annotation, state }) => {
-        const chunkTransform = state.chunkTransform
-          .value as ChunkTransformParameters;
-        const { globalToRenderLayerDimensions, localToRenderLayerDimensions } =
-          chunkTransform.modelTransform;
-        // Collect all non-vector geometry positions for this annotation.
-        const positions: Float32Array[] = [];
-        let ellipsoidRadii: Float32Array | undefined;
-        visitTransformedAnnotationGeometry(
-          annotation,
-          chunkTransform,
-          (pos, isVector) => {
-            if (!isVector) {
-              positions.push(new Float32Array(pos));
-            } else if (positions.length === 1) {
-              // Only the ELLIPSOID emits a vector (its radii), right after its center.
-              ellipsoidRadii = new Float32Array(pos);
-            }
-          },
-        );
-        const coordValues = new Map<string, number>();
-        const coordBounds = new Map<string, [number, number]>();
-        if (positions.length > 0) {
-          const addCoordDim = (
-            viewDims: number[],
-            layerDimsMap: readonly number[],
-            names: string[],
-          ) => {
-            for (let vi = 0; vi < viewDims.length; vi++) {
-              const ld = layerDimsMap[viewDims[vi]];
-              if (ld === -1) continue;
-              const name = names[vi];
-              let minVal = Infinity;
-              let maxVal = -Infinity;
-              for (const pos of positions) {
-                const v = pos[ld];
-                if (v < minVal) minVal = v;
-                if (v > maxVal) maxVal = v;
-              }
-              // Extend ELLIPSOID bounds by its (transformed) radii.
-              if (ellipsoidRadii !== undefined) {
-                const r = Math.abs(ellipsoidRadii[ld]);
-                minVal -= r;
-                maxVal += r;
-              }
-              coordValues.set(name, (minVal + maxVal) / 2);
-              coordBounds.set(name, [minVal, maxVal]);
-            }
-          };
-          addCoordDim(
-            this.globalDimensionIndices,
-            globalToRenderLayerDimensions,
-            globalCoordNames,
-          );
-          addCoordDim(
-            this.localDimensionIndices,
-            localToRenderLayerDimensions,
-            localCoordNames,
-          );
-        }
-        return {
-          annotation: {
-            description: annotation.description ?? undefined,
-            properties: annotation.properties,
-          },
-          propSpecs: state.source.properties.value as AnnotationPropertySpec[],
-          coordValues,
-          coordBounds,
-          annotationType: annotation.type,
-          derivedValues: this.derivedAnalysis?.valuesByAnnotationId.get(
-            annotation.id,
-          ),
-        };
-      }),
-    );
-    this.syncNumericalBounds();
+    this.syncNumericalBounds(data.observedBounds);
     // Parse text query for filter/sort tokens.
-    const queryText = this.annotationQueryText.value;
+    const queryText = this.layer.annotationListQuery.value;
     const parsed =
       queryText.trim() === ""
         ? undefined
@@ -2252,7 +2260,7 @@ export class AnnotationLayerView extends AccordionTab {
     const invalid = parsed !== undefined && "errors" in parsed;
     this.updateQueryErrors(invalid ? parsed.errors : undefined);
     const parsedTextQuery = invalid ? undefined : parsed;
-    // Build effective query: merge text constraints + GUI constraints + sort + columns.
+    // Apply the list's sort and column preferences to the text query.
     const sortBy =
       parsedTextQuery?.sortBy ??
       (this.sortState !== undefined
@@ -2269,51 +2277,22 @@ export class AnnotationLayerView extends AccordionTab {
     const effectiveQuery: AnnotationFilterQuery = {
       prefix: parsedTextQuery?.prefix,
       regexp: parsedTextQuery?.regexp,
-      numericalConstraints: mergeAnnotationConstraints(
-        parsedTextQuery?.numericalConstraints ?? [],
-        this.annotationNumericalConstraints,
-      ),
-      enumConstraints: mergeAnnotationConstraints(
-        parsedTextQuery?.enumConstraints ?? [],
-        this.annotationEnumConstraints,
-      ),
-      boolConstraints: mergeAnnotationConstraints(
-        parsedTextQuery?.boolConstraints ?? [],
-        this.annotationBoolConstraints,
-      ),
+      numericalConstraints: parsedTextQuery?.numericalConstraints ?? [],
+      enumConstraints: parsedTextQuery?.enumConstraints ?? [],
+      boolConstraints: parsedTextQuery?.boolConstraints ?? [],
       sortBy,
       includeColumns: [...this.shownPropertyIds],
     };
-    const coordFieldIds = new Set(this.coordDimNames);
     const queryResult = executeAnnotationQuery(
       this.annotationQueryItems,
       effectiveQuery,
-      coordFieldIds,
+      data.coordFieldIds,
     );
     this.annotationQueryResult.value = queryResult;
     // Reorder listElements according to query result.
     const { indices } = queryResult;
-    const savedElements = listElements.slice();
-    listElements.length = 0;
-    for (let k = 0; k < indices!.length; ++k) {
-      listElements.push(savedElements[indices![k]]);
-    }
-    // Update viewport rendering filter: only show query-matching annotations in 3D/2D views.
-    {
-      let filteredIds: Set<AnnotationId> | null = null;
-      if (queryResult.count < queryResult.total) {
-        filteredIds = new Set<AnnotationId>();
-        for (const element of listElements) {
-          filteredIds.add(element.annotation.id);
-        }
-      }
-      for (const [state] of this.attachedAnnotationStates) {
-        state.displayState.filteredAnnotationIds.value = filteredIds;
-        state.displayState.filterMatchFraction.value =
-          queryResult.total > 0 && queryResult.count < queryResult.total
-            ? queryResult.count / queryResult.total
-            : 1;
-      }
+    for (let i = 0; i < indices!.length; ++i) {
+      listElements.push(data.rows[indices![i]]);
     }
     // Build idToFlatIndex only when sorting or filtering is active.
     this.idToFlatIndex.clear();
@@ -2340,7 +2319,7 @@ export class AnnotationLayerView extends AccordionTab {
       },
     ]);
     {
-      const { shown, total, totalIsLowerBound } = this.loadedAnnotationCounts;
+      const { shown, total, totalIsLowerBound } = data.loadedCounts;
       const showNotice =
         this.layer.listLoadedAnnotations.value &&
         (total > shown || (totalIsLowerBound && total > 0));
@@ -2353,10 +2332,10 @@ export class AnnotationLayerView extends AccordionTab {
       }
     }
     this.updateQueryStatistics(queryResult);
-    this.mutableControls.style.display = isMutable ? "contents" : "none";
+    this.mutableControls.style.display = data.isMutable ? "contents" : "none";
     // The prev/next navigation only applies to editable (local) annotation
     // lists, so hide it for readonly sources such as precomputed annotations.
-    this.navRow.style.display = isMutable ? "" : "none";
+    this.navRow.style.display = data.isMutable ? "" : "none";
     this.layer.annotationListOrder = this.listElements;
     this.resetOnUpdate();
   }
@@ -3342,6 +3321,55 @@ export function UserLayerWithAnnotationsMixin<
     // default so rendering performance is unaffected unless the user opts in.
     listLoadedAnnotations = new TrackableBoolean(false);
 
+    private annotationListQueryData:
+      | ReturnType<typeof getAnnotationQueryData>
+      | undefined;
+
+    getAnnotationListQueryData() {
+      return (this.annotationListQueryData ??= getAnnotationQueryData(this));
+    }
+
+    private updateAnnotationViewportFilter() {
+      let ids: Set<AnnotationId> | null = null;
+      let fraction = 1;
+      const queryText = this.annotationListQuery.value;
+      if (
+        queryText.trim() !== "" &&
+        this.annotationStates.states.length !== 0
+      ) {
+        const data = this.getAnnotationListQueryData();
+        const query = parseAnnotationQuery(data.schema, queryText);
+        if (!("errors" in query)) {
+          const result = executeAnnotationQuery(
+            data.items,
+            { ...query, sortBy: [] },
+            data.coordFieldIds,
+          );
+          if (result.count < result.total) {
+            ids = new Set<AnnotationId>();
+            const indices = result.indices!;
+            for (let i = 0; i < indices.length; ++i) {
+              ids.add(data.rows[indices[i]].annotation.id);
+            }
+            fraction = result.count / result.total;
+          }
+        }
+      }
+      const { filteredAnnotationIds, filterMatchFraction } =
+        this.annotationDisplayState;
+      const previous = filteredAnnotationIds.value;
+      if (
+        previous !== ids &&
+        (previous === null ||
+          ids === null ||
+          previous.size !== ids.size ||
+          [...ids].some((id) => !previous.has(id)))
+      ) {
+        filteredAnnotationIds.value = ids;
+      }
+      filterMatchFraction.value = fraction;
+    }
+
     constructor(...args: any[]) {
       super(...args);
       this.annotationDisplayState.color.changed.add(
@@ -3377,6 +3405,56 @@ export function UserLayerWithAnnotationsMixin<
       );
       this.listLoadedAnnotations.changed.add(
         this.specificationChanged.dispatch,
+      );
+      const updateViewportFilter = this.registerCancellable(
+        animationFrameDebounce(() => this.updateAnnotationViewportFilter()),
+      );
+      const invalidateQueryData = () => {
+        this.annotationListQueryData = undefined;
+        if (this.annotationListQuery.value !== "") updateViewportFilter();
+      };
+      this.registerDisposer(
+        this.annotationListQuery.changed.add(updateViewportFilter),
+      );
+      this.registerDisposer(
+        this.listLoadedAnnotations.changed.add(invalidateQueryData),
+      );
+      this.registerDisposer(
+        this.localCoordinateSpace.changed.add(invalidateQueryData),
+      );
+      this.registerDisposer(
+        this.manager.root.coordinateSpace.changed.add(invalidateQueryData),
+      );
+      let sourceListeners = new RefCounted();
+      this.registerDisposer(() => sourceListeners.dispose());
+      this.registerDisposer(
+        this.annotationStates.changed.add(() => {
+          sourceListeners.dispose();
+          sourceListeners = new RefCounted();
+          for (const state of this.annotationStates.states) {
+            const { source } = state;
+            sourceListeners.registerDisposer(
+              state.chunkTransform.changed.add(invalidateQueryData),
+            );
+            sourceListeners.registerDisposer(
+              source.properties.changed.add(invalidateQueryData),
+            );
+            if (source instanceof AnnotationSource) {
+              sourceListeners.registerDisposer(
+                source.changed.add(invalidateQueryData),
+              );
+            } else if (source instanceof MultiscaleAnnotationSource) {
+              sourceListeners.registerDisposer(
+                source.chunkManager.chunkQueueManager.visibleChunksChanged.add(
+                  () => {
+                    if (this.listLoadedAnnotations.value) invalidateQueryData();
+                  },
+                ),
+              );
+            }
+          }
+          invalidateQueryData();
+        }),
       );
       this.tabs.add("annotations", {
         label: "Annotations",
@@ -4233,17 +4311,6 @@ type UserLayerWithAnnotationsClass = ReturnType<
 
 export type UserLayerWithAnnotations =
   InstanceType<UserLayerWithAnnotationsClass>;
-
-function mergeAnnotationConstraints<T extends { fieldId: string }>(
-  textConstraints: T[],
-  guiConstraints: T[],
-): T[] {
-  const result = [...textConstraints];
-  for (const c of guiConstraints) {
-    if (!result.some((tc) => tc.fieldId === c.fieldId)) result.push(c);
-  }
-  return result;
-}
 
 // Compact per-cell formatter for the annotation list: enum → label only,
 // bool → +/–, float → 4 sig-figs, int → string.  Color properties excluded.

@@ -208,7 +208,7 @@ export interface AnnotationQueryItem {
 export function buildAnnotationQueryItems(
   listElements: Array<{
     annotation: { description?: string; properties: any[] };
-    propSpecs: AnnotationPropertySpec[];
+    propSpecs: readonly AnnotationPropertySpec[];
     /** Per-dimension midpoint value for use in histograms. */
     coordValues?: Map<string, number>;
     /** Per-dimension [min, max] extent for filtering and sorting. */

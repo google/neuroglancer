@@ -249,6 +249,8 @@ boolean properties. Use ``status=approved`` for an enum option,
 to exclude an option.
 If the query is invalid, an error appears below the input and the list
 is shown without applying the text query.
+A saved annotation filter also applies to the 2D and 3D views when the
+viewer state is restored, even if the :guilabel:`Annotations` tab is not open.
 
 .. _reordering-annotations:
 

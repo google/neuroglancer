@@ -453,6 +453,58 @@ test("collapsed numerical groups show filter state and expose column visibility 
   }
 });
 
+test("the viewport applies a restored annotation query without opening the tab", async () => {
+  const viewer = new Viewer(new DisplayContext(document.createElement("div")));
+  viewer.coordinateSpace.restoreState({
+    x: [1, "m"],
+    y: [1, "m"],
+    z: [1, "m"],
+  });
+  const managedLayer = makeLayer(viewer.layerSpecification, "annotations", {
+    type: "annotation",
+    source: "local://annotations",
+    annotationProperties: [{ id: "score", type: "float32" }],
+    annotations: [
+      { id: "low", type: "point", point: [0, 0, 0], props: [2] },
+      { id: "high", type: "point", point: [1, 1, 1], props: [8] },
+      { id: "highest", type: "point", point: [2, 2, 2], props: [9] },
+    ],
+    annotationListQuery: "score>=5",
+  });
+  try {
+    const { layer } = managedLayer;
+    if (!(layer instanceof AnnotationUserLayer)) {
+      throw new Error("Expected an annotation layer");
+    }
+    await expect.poll(() => layer.localAnnotations).toBeDefined();
+    const { filteredAnnotationIds, filterMatchFraction } =
+      layer.annotationDisplayState;
+    await expect
+      .poll(() => filteredAnnotationIds.value)
+      .toEqual(new Set(["high", "highest"]));
+    expect(filterMatchFraction.value).toBe(2 / 3);
+
+    const source = layer.localAnnotations!;
+    const reference = source.getReference("high");
+    try {
+      source.update(reference, { ...reference.value!, properties: [3] });
+      await expect
+        .poll(() => filteredAnnotationIds.value)
+        .toEqual(new Set(["highest"]));
+      expect(filterMatchFraction.value).toBe(1 / 3);
+    } finally {
+      reference.dispose();
+    }
+
+    layer.annotationListQuery.value = "/[/";
+    await expect.poll(() => filteredAnnotationIds.value).toBeNull();
+    expect(filterMatchFraction.value).toBe(1);
+  } finally {
+    managedLayer.dispose();
+    viewer.dispose();
+  }
+});
+
 test("annotation state keeps column preferences but drops the legacy description toggle", () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   const visibility = {

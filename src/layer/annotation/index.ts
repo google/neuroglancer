@@ -603,9 +603,7 @@ export class AnnotationUserLayer extends Base {
       ANNOTATION_LIST_QUERY_KEY,
       verifyString,
     );
-    if (queryText !== undefined) {
-      this.annotationListQuery.value = queryText;
-    }
+    this.annotationListQuery.value = queryText ?? "";
   }
 
   getLegacyDataSourceSpecifications(
