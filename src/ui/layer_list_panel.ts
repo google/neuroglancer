@@ -23,9 +23,9 @@ import type {
   ManagedUserLayer,
   TopLevelLayerListSpecification,
 } from "#src/layer/index.js";
-import { deleteLayer } from "#src/layer/index.js";
 import { TrackableBooleanCheckbox } from "#src/trackable_boolean.js";
 import type { WatchableValueInterface } from "#src/trackable_value.js";
+import { confirmDeleteLayer } from "#src/ui/confirm_dialog.js";
 import type { DropLayers } from "#src/ui/layer_drag_and_drop.js";
 import {
   registerLayerBarDragLeaveHandler,
@@ -291,7 +291,7 @@ class LayerListItem extends RefCounted {
     const deleteButton = makeDeleteButton({
       title: "Delete layer",
       onClick: () => {
-        deleteLayer(this.layer);
+        confirmDeleteLayer(this.layer);
       },
     });
     deleteButton.classList.add("neuroglancer-layer-list-panel-item-delete");

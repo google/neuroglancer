@@ -29,7 +29,6 @@ import type {
 import {
   changeLayerName,
   changeLayerType,
-  deleteLayer,
   layerTypes,
 } from "#src/layer/index.js";
 import { ElementVisibilityFromTrackableBoolean } from "#src/trackable_boolean.js";
@@ -37,6 +36,7 @@ import {
   CachedWatchableValue,
   observeWatchable,
 } from "#src/trackable_value.js";
+import { confirmDeleteLayer } from "#src/ui/confirm_dialog.js";
 import { popDragStatus, pushDragStatus } from "#src/ui/drag_and_drop.js";
 import type { UserLayerSidePanelState } from "#src/ui/layer_side_panel_state.js";
 import { LAYER_SIDE_PANEL_DEFAULT_LOCATION } from "#src/ui/layer_side_panel_state.js";
@@ -225,7 +225,7 @@ class LayerSidePanel extends SidePanel {
       makeDeleteButton({
         title: "Delete layer",
         onClick: () => {
-          deleteLayer(this.layer.managedLayer);
+          confirmDeleteLayer(this.layer.managedLayer);
         },
       }),
     );
