@@ -109,6 +109,7 @@ export class ScreenshotManager extends RefCounted {
   screenshotStartTime = 0;
   screenshotMode: ScreenshotMode = ScreenshotMode.OFF;
   statisticsUpdated = new Signal<(state: ScreenshotLoadStatistics) => void>();
+  private statisticsRequestInFlight: { calledAgain: boolean } | undefined;
   screenshotFinished = new NullarySignal();
   zoomMaybeChanged = new NullarySignal();
   private _shouldKeepSliceViewFOVFixed: boolean = true;
@@ -118,7 +119,18 @@ export class ScreenshotManager extends RefCounted {
   private gpuMemoryChangeTimestamp: number = 0;
   throttledSendStatistics = this.registerCancellable(
     throttle(async () => {
-      const map = await this.viewer.chunkQueueManager.getStatistics();
+      if (this.statisticsRequestInFlight !== undefined) {
+        this.statisticsRequestInFlight.calledAgain = true;
+        return;
+      }
+      this.statisticsRequestInFlight = { calledAgain: false };
+      const map = await this.viewer.chunkQueueManager
+        .getStatistics()
+        .finally(() => {
+          const { calledAgain } = this.statisticsRequestInFlight!;
+          this.statisticsRequestInFlight = undefined;
+          if (calledAgain && !this.wasDisposed) this.throttledSendStatistics();
+        });
       if (this.wasDisposed) return;
       const formattedNames = getFormattedNames(
         Array.from(map, (x) => getChunkSourceIdentifier(x[0])),
