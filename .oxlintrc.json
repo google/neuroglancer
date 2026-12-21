@@ -67,5 +67,6 @@
     "src/mesh/draco/stub.js",
     "**/tsconfig.tsbuildinfo",
     "examples",
+    "docs",
   ],
 }
