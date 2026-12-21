@@ -23,6 +23,7 @@ export function checkboxLayerControl<LayerType extends UserLayer>(
   getter: (layer: LayerType) => WatchableValueInterface<boolean>,
 ): LayerControlFactory<LayerType, TrackableBooleanCheckbox> {
   return {
+    getWatchableValue: getter,
     makeControl: (layer, context) => {
       const value = getter(layer);
       const control = context.registerDisposer(

@@ -139,6 +139,17 @@ export interface TransferFunctionParameters {
   defaultColor: vec3;
 }
 
+export function copyTransferFunctionParameters(
+  value: TransferFunctionParameters,
+): TransferFunctionParameters {
+  return {
+    sortedControlPoints: value.sortedControlPoints.copy(),
+    window: value.window,
+    channel: [...value.channel],
+    defaultColor: vec3.clone(value.defaultColor),
+  };
+}
+
 interface CanvasPosition {
   normalizedX: number;
   normalizedY: number;
@@ -1937,6 +1948,9 @@ export function transferFunctionLayerControl<LayerType extends UserLayer>(
   },
 ): LayerControlFactory<LayerType, TransferFunctionWidget> {
   return {
+    getWatchableValue: (layer) => getter(layer).watchableValue,
+    copyValue: (value) =>
+      copyTransferFunctionParameters(value as TransferFunctionParameters),
     makeControl: (layer, context, options) => {
       const {
         watchableValue,
