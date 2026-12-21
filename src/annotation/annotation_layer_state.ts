@@ -183,7 +183,6 @@ export class AnnotationDisplayState extends RefCounted {
     this.ignoreNullSegmentFilter,
   );
   hoverState = new AnnotationHoverState(undefined);
-  filteredAnnotationIds = new WatchableValue<ReadonlySet<string> | null>(null);
   filterMatchFraction = new WatchableValue(1);
   // Latest derived (computed) geometric property analysis, published by the
   // annotation list view so the selection-details panel can show the same
@@ -201,6 +200,7 @@ export class AnnotationLayerState extends RefCounted {
   subsourceIndex: number;
   displayState: AnnotationDisplayState;
   subsubsourceId?: string;
+  filteredAnnotationIds = new WatchableValue<ReadonlySet<string> | null>(null);
 
   readonly chunkTransform: WatchableValueInterface<
     ValueOrError<ChunkTransformParameters>

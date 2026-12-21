@@ -355,7 +355,7 @@ export class AnnotationLayer extends RefCounted {
       this.transform.changed.add(this.redrawNeeded.dispatch),
     );
     this.registerDisposer(
-      this.state.displayState.filteredAnnotationIds.changed.add(
+      this.state.filteredAnnotationIds.changed.add(
         this.handleChangeAffectingBuffer,
       ),
     );
@@ -378,7 +378,7 @@ export class AnnotationLayer extends RefCounted {
         }
         this.generation = generation;
         const segFilt = segmentationFilter(this.segmentationStates.value);
-        const filteredIds = this.state.displayState.filteredAnnotationIds.value;
+        const filteredIds = this.state.filteredAnnotationIds.value;
         const filter =
           filteredIds !== null || segFilt !== undefined
             ? (annotation: AnnotationBase) => {
@@ -506,8 +506,7 @@ function AnnotationRenderLayer<
     }
 
     private getFilteredGeometryChunkData(chunk: AnnotationGeometryData) {
-      const filteredAnnotationIds =
-        this.base.state.displayState.filteredAnnotationIds.value;
+      const filteredAnnotationIds = this.base.state.filteredAnnotationIds.value;
       if (filteredAnnotationIds === null) {
         if (this.filteredAnnotationIds !== null) {
           this.clearFilteredGeometryChunks();

@@ -15,6 +15,9 @@
  */
 
 import { expect, test } from "vitest";
+import { AnnotationLayerState } from "#src/annotation/annotation_layer_state.js";
+import { AnnotationSource, AnnotationType } from "#src/annotation/index.js";
+import { AnnotationLayer } from "#src/annotation/renderlayer.js";
 import { DisplayContext } from "#src/display_context.js";
 import { AnnotationUserLayer } from "#src/layer/annotation/index.js";
 import { makeLayer } from "#src/layer/index.js";
@@ -476,9 +479,10 @@ test("the viewport applies a restored annotation query without opening the tab",
     if (!(layer instanceof AnnotationUserLayer)) {
       throw new Error("Expected an annotation layer");
     }
-    await expect.poll(() => layer.localAnnotations).toBeDefined();
-    const { filteredAnnotationIds, filterMatchFraction } =
-      layer.annotationDisplayState;
+    await expect.poll(() => layer.annotationStates.states.length).toBe(1);
+    const [state] = layer.annotationStates.states;
+    const { filteredAnnotationIds } = state;
+    const { filterMatchFraction } = layer.annotationDisplayState;
     await expect
       .poll(() => filteredAnnotationIds.value)
       .toEqual(new Set(["high", "highest"]));
@@ -499,6 +503,76 @@ test("the viewport applies a restored annotation query without opening the tab",
     layer.annotationListQuery.value = "/[/";
     await expect.poll(() => filteredAnnotationIds.value).toBeNull();
     expect(filterMatchFraction.value).toBe(1);
+  } finally {
+    managedLayer.dispose();
+    viewer.dispose();
+  }
+});
+
+test("viewport filtering keeps duplicate annotation IDs scoped to their source", async () => {
+  const viewer = new Viewer(new DisplayContext(document.createElement("div")));
+  viewer.coordinateSpace.restoreState({
+    x: [1, "m"],
+    y: [1, "m"],
+    z: [1, "m"],
+  });
+  const managedLayer = makeLayer(viewer.layerSpecification, "annotations", {
+    type: "annotation",
+    source: "local://annotations",
+    annotations: [
+      { id: "shared", type: "point", point: [0, 0, 0], description: "keep" },
+    ],
+  });
+  try {
+    const { layer } = managedLayer;
+    if (!(layer instanceof AnnotationUserLayer)) {
+      throw new Error("Expected an annotation layer");
+    }
+    await expect.poll(() => layer.annotationStates.states.length).toBe(1);
+    const [firstState] = layer.annotationStates.states;
+    const otherSource = new AnnotationSource(3);
+    otherSource
+      .add({
+        id: "shared",
+        type: AnnotationType.POINT,
+        point: Float32Array.of(1, 1, 1),
+        description: "reject",
+        properties: [],
+      })
+      .dispose();
+    const otherState = new AnnotationLayerState({
+      ...firstState,
+      source: otherSource,
+      subsourceId: "other",
+      subsourceIndex: 1,
+    });
+    const detach = layer.annotationStates.add(otherState);
+    const firstRenderer = new AnnotationLayer(
+      layer.manager.chunkManager,
+      firstState.addRef(),
+    );
+    const otherRenderer = new AnnotationLayer(
+      layer.manager.chunkManager,
+      otherState,
+    );
+    const renderedPoints = (renderer: AnnotationLayer) => {
+      renderer.updateBuffer();
+      return renderer.serializedAnnotations!.typeToIds[AnnotationType.POINT];
+    };
+    try {
+      expect(renderedPoints(otherRenderer)).toEqual(["shared"]);
+      layer.annotationListQuery.value = "keep";
+      await expect.poll(() => renderedPoints(otherRenderer)).toEqual([]);
+      expect(renderedPoints(firstRenderer)).toEqual(["shared"]);
+      layer.annotationListQuery.value = "";
+      await expect
+        .poll(() => renderedPoints(otherRenderer))
+        .toEqual(["shared"]);
+    } finally {
+      detach();
+      otherRenderer.dispose();
+      firstRenderer.dispose();
+    }
   } finally {
     managedLayer.dispose();
     viewer.dispose();

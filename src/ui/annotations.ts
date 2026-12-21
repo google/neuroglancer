@@ -3330,7 +3330,9 @@ export function UserLayerWithAnnotationsMixin<
     }
 
     private updateAnnotationViewportFilter() {
-      let ids: Set<AnnotationId> | null = null;
+      let matchesByState:
+        | Map<AnnotationLayerState, Set<AnnotationId>>
+        | undefined;
       let fraction = 1;
       const queryText = this.annotationListQuery.value;
       if (
@@ -3346,28 +3348,39 @@ export function UserLayerWithAnnotationsMixin<
             data.coordFieldIds,
           );
           if (result.count < result.total) {
-            ids = new Set<AnnotationId>();
+            matchesByState = new Map();
             const indices = result.indices!;
             for (let i = 0; i < indices.length; ++i) {
-              ids.add(data.rows[indices[i]].annotation.id);
+              const { state, annotation } = data.rows[indices[i]];
+              let matches = matchesByState.get(state);
+              if (matches === undefined) {
+                matchesByState.set(state, (matches = new Set()));
+              }
+              matches.add(annotation.id);
             }
             fraction = result.count / result.total;
           }
         }
       }
-      const { filteredAnnotationIds, filterMatchFraction } =
-        this.annotationDisplayState;
-      const previous = filteredAnnotationIds.value;
-      if (
-        previous !== ids &&
-        (previous === null ||
-          ids === null ||
-          previous.size !== ids.size ||
-          [...ids].some((id) => !previous.has(id)))
-      ) {
-        filteredAnnotationIds.value = ids;
+      const noMatches = new Set<AnnotationId>();
+      for (const state of this.annotationStates.states) {
+        const { filteredAnnotationIds } = state;
+        const ids =
+          matchesByState === undefined
+            ? null
+            : (matchesByState.get(state) ?? noMatches);
+        const previous = filteredAnnotationIds.value;
+        if (
+          previous !== ids &&
+          (previous === null ||
+            ids === null ||
+            previous.size !== ids.size ||
+            [...ids].some((id) => !previous.has(id)))
+        ) {
+          filteredAnnotationIds.value = ids;
+        }
       }
-      filterMatchFraction.value = fraction;
+      this.annotationDisplayState.filterMatchFraction.value = fraction;
     }
 
     constructor(...args: any[]) {
