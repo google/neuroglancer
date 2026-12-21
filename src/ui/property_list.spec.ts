@@ -17,8 +17,7 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   bindPropertyListSortControl,
-  createPropertyListQueryContainer,
-  createPropertyListQueryInput,
+  createPropertyListQueryField,
   createPropertyListSummaryGroup,
   createPropertyListStatisticsShell,
   getNextPropertyListSortDirection,
@@ -74,7 +73,7 @@ describe("property-list sort controls", () => {
 
 describe("property-list presentation", () => {
   test("creates a consistently configured query input", () => {
-    const input = createPropertyListQueryInput({
+    const { input } = createPropertyListQueryField({
       placeholder: "Filter properties",
       selectOnFocus: true,
     });
@@ -88,8 +87,9 @@ describe("property-list presentation", () => {
   });
 
   test("wraps query inputs in the shared query container", () => {
-    const input = createPropertyListQueryInput({ placeholder: "Filter" });
-    const container = createPropertyListQueryContainer(input);
+    const { input, container } = createPropertyListQueryField({
+      placeholder: "Filter",
+    });
     expect(container.classList).toContain(
       "neuroglancer-property-list-query-container",
     );

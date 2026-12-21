@@ -120,9 +120,7 @@ import { createBoundedNumberInputElement } from "#src/ui/bounded_number_input.js
 import { getDefaultAnnotationListBindings } from "#src/ui/default_input_event_bindings.js";
 import {
   bindPropertyListSortControl,
-  createPropertyListQueryContainer,
-  createPropertyListQueryErrors,
-  createPropertyListQueryInput,
+  createPropertyListQueryField,
   createPropertyListStatisticsShell,
   type PropertyListSortDirection,
 } from "#src/ui/property_list.js";
@@ -472,8 +470,8 @@ export class AnnotationLayerView extends AccordionTab {
   private annotationQueryText = new WatchableValue<string>("");
   private queryInput!: HTMLInputElement;
   private updateQueryErrors: ReturnType<
-    typeof createPropertyListQueryErrors
-  >["update"];
+    typeof createPropertyListQueryField
+  >["updateErrors"];
   private annotationNumericalConstraints: NumericalPropertyConstraint[] = [];
   private annotationEnumConstraints: AnnotationEnumConstraint[] = [];
   private annotationBoolConstraints: AnnotationBoolConstraint[] = [];
@@ -727,19 +725,18 @@ export class AnnotationLayerView extends AccordionTab {
       label.style.display = "none";
       this.appendChild(label, ANNOTATION_SECTION_JSON_KEY);
     }
-    // Query input
-    const queryInput = (this.queryInput = createPropertyListQueryInput({
+    const {
+      input: queryInput,
+      container,
+      updateErrors,
+    } = createPropertyListQueryField({
       placeholder:
         "Filter: text, /regexp/, bool=true, prop=option, prop<N, <sort, |col",
-    }));
-    const queryInputContainer = createPropertyListQueryContainer(queryInput);
-    const queryErrors = createPropertyListQueryErrors(
-      queryInput,
-      "The list is shown without applying this text query.",
-    );
-    queryInputContainer.appendChild(queryErrors.element);
-    this.updateQueryErrors = queryErrors.update;
-    this.appendChild(queryInputContainer, FILTER_SECTION_JSON_KEY);
+      resultNote: "The list is shown without applying this text query.",
+    });
+    this.queryInput = queryInput;
+    this.updateQueryErrors = updateErrors;
+    this.appendChild(container, FILTER_SECTION_JSON_KEY);
 
     this.queryStatisticsElement.classList.add(
       "neuroglancer-property-list-status",
@@ -1492,9 +1489,6 @@ export class AnnotationLayerView extends AccordionTab {
             property.id,
             property.columnToggleable !== false,
           ),
-        showSortControl: false,
-        showPropertyTypes: false,
-        expandableProperties: true,
         retainUnavailableProperties: true,
         isPropertyExpanded: (id) =>
           this.layer.annotationListExpandedProperties.value.includes(id),

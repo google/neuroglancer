@@ -49,9 +49,7 @@ import { observeWatchable, WatchableValue } from "#src/trackable_value.js";
 import { getDefaultSelectBindings } from "#src/ui/default_input_event_bindings.js";
 import {
   bindPropertyListSortControl,
-  createPropertyListQueryContainer,
-  createPropertyListQueryErrors,
-  createPropertyListQueryInput,
+  createPropertyListQueryField,
   createPropertyListStatisticsShell,
 } from "#src/ui/property_list.js";
 import type {
@@ -620,6 +618,9 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
     private segmentPropertyMap: PreprocessedSegmentPropertyMap | undefined,
     segmentQuery: WatchableValueInterface<string>,
     queryElement: HTMLInputElement,
+    updateQueryErrors: ReturnType<
+      typeof createPropertyListQueryField
+    >["updateErrors"],
     private debouncedUpdateQueryModel: DebouncedFunc<() => void>,
     filterResults: HTMLElement,
     expandedProperties: WatchableValueInterface<string[]>,
@@ -640,9 +641,6 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
       queryStatisticsContainer,
       expandedProperties,
     );
-    const queryErrors = createPropertyListQueryErrors(queryElement);
-    queryElement.after(queryErrors.element);
-    this.registerDisposer(() => queryErrors.element.remove());
     filterResults.append(queryStatistics.root, queryStatistics.separator);
     this.registerEventListener(queryElement, "input", () => {
       debouncedUpdateQueryModel();
@@ -704,9 +702,6 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
         >,
         setQuery as unknown as (q: NumericalSummaryQuery) => void,
         {
-          expandableProperties: true,
-          showSortControl: false,
-          showPropertyTypes: false,
           isPropertyExpanded: (id) => expandedProperties.value.includes(id),
           onPropertyToggle: (id, open) =>
             setPropertySummaryExpanded(expandedProperties, id, open),
@@ -720,7 +715,7 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
       }
     }
     let tagSummary: HTMLElement | undefined = undefined;
-    observeWatchable((queryResult: QueryResult | undefined) => {
+    const updateStatistics = (queryResult: QueryResult | undefined) => {
       listSource.segmentWidgetFactory =
         new SegmentWidgetWithExtraColumnsFactory(
           listSource.segmentationDisplayState,
@@ -764,7 +759,7 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
         );
         list.header.appendChild(header);
       }
-      queryErrors.update(queryResult?.errors);
+      updateQueryErrors(queryResult?.errors);
       queryStatistics.setVisible(false);
       tagSummary?.remove();
       if (queryResult === undefined) return;
@@ -810,7 +805,10 @@ class SegmentListGroupQuery extends SegmentListGroupBase {
       if (segmentDataSource.properties.length > 0 || tagSummary !== undefined) {
         queryStatistics.setVisible(true);
       }
-    }, listSource.queryResult);
+    };
+    this.registerDisposer(
+      observeWatchable(updateStatistics, listSource.queryResult),
+    );
   }
 
   toggleMatches() {
@@ -878,7 +876,11 @@ export class SegmentDisplayTab extends AccordionTab {
     );
     element.insertBefore(toolbox, filterSection.container);
 
-    const queryElement = createPropertyListQueryInput({
+    const {
+      input: queryElement,
+      container: queryContainer,
+      updateErrors: updateQueryErrors,
+    } = createPropertyListQueryField({
       placeholder: "Enter ID, name prefix or /regexp",
       selectOnFocus: true,
     });
@@ -913,10 +915,7 @@ export class SegmentDisplayTab extends AccordionTab {
       }, this.layer.segmentQueryFocusTime),
     );
 
-    this.appendChild(
-      createPropertyListQueryContainer(queryElement),
-      SEGMENT_FILTER_SECTION_JSON_KEY,
-    );
+    this.appendChild(queryContainer, SEGMENT_FILTER_SECTION_JSON_KEY);
     const filterResults = document.createElement("div");
     filterResults.classList.add("neuroglancer-property-list-filter-results");
     this.appendChild(filterResults, SEGMENT_FILTER_SECTION_JSON_KEY);
@@ -963,6 +962,7 @@ export class SegmentDisplayTab extends AccordionTab {
                 segmentPropertyMap,
                 segmentQuery,
                 queryElement,
+                updateQueryErrors,
                 debouncedUpdateQueryModel,
                 results,
                 layer.segmentListExpandedProperties,

@@ -47,6 +47,7 @@ import type {
 } from "#src/ui/property_summary.js";
 import { DataType } from "#src/util/data_type.js";
 import type { DataTypeInterval } from "#src/util/lerp.js";
+import { computePropertyHistogram } from "#src/util/property_histogram.js";
 import { defaultDataTypeRange } from "#src/util/lerp.js";
 import { formatValueWithUnit, pickDisplayUnit } from "#src/util/si_units.js";
 
@@ -912,73 +913,21 @@ export function makeAnnotationNumericalDataSource(
           histograms[pi] = cached.histogram;
           continue;
         }
-        const histogram = computeAnnotationPropertyHistogram(
+        const items = getItems();
+        const histogram = computePropertyHistogram(
           prop.identifier,
-          getItems(),
-          annotationQr,
           window,
+          annotationQr,
+          (index) => {
+            const value = items[index].values.get(prop.identifier);
+            return typeof value === "number" ? value : undefined;
+          },
         );
         cache[pi] = { queryResult: annotationQr, window, histogram };
         histograms[pi] = histogram;
       }
     },
   };
-}
-
-/** Compute a histogram for one numeric annotation property. */
-function computeAnnotationPropertyHistogram(
-  propId: string,
-  items: AnnotationQueryItem[],
-  queryResult: AnnotationQueryResult,
-  window: DataTypeInterval,
-): NumericalPropertyHistogram {
-  const numBins = 256;
-  const [min, max] = window as [number, number];
-  const multiplier = max <= min ? 0 : numBins / (max - min);
-  const histogram = new Uint32Array(numBins + 2);
-
-  const { numericalConstraints } = queryResult.query;
-  const constraintIndex = numericalConstraints.findIndex(
-    (c) => c.fieldId === propId,
-  );
-
-  if (constraintIndex === -1) {
-    // Unconstrained: compute from final result set.
-    const indices = queryResult.indices!;
-    for (let j = 0; j < indices.length; ++j) {
-      const v = items[indices[j]].values.get(propId);
-      if (typeof v === "number" && !Number.isNaN(v)) {
-        ++histogram[
-          (Math.min(numBins - 1, Math.max(-1, (v - min) * multiplier)) + 1) >>>
-            0
-        ];
-      }
-    }
-  } else {
-    // Constrained: compute marginal histogram from intermediateIndices.
-    const { intermediateIndices, intermediateIndicesMask } = queryResult;
-    if (
-      intermediateIndices === undefined ||
-      intermediateIndicesMask === undefined
-    ) {
-      return { window, histogram };
-    }
-    const numConstraints = numericalConstraints.length;
-    const requiredBits = 2 ** numConstraints - 1 - 2 ** constraintIndex;
-    for (let j = 0; j < intermediateIndices.length; ++j) {
-      if ((intermediateIndicesMask[j] & requiredBits) === requiredBits) {
-        const v = items[intermediateIndices[j]].values.get(propId);
-        if (typeof v === "number" && !Number.isNaN(v)) {
-          ++histogram[
-            (Math.min(numBins - 1, Math.max(-1, (v - min) * multiplier)) +
-              1) >>>
-              0
-          ];
-        }
-      }
-    }
-  }
-  return { window, histogram };
 }
 
 function findCanonicalId(

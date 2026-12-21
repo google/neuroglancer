@@ -43,6 +43,7 @@ import {
   dataTypeValueNextAfter,
 } from "#src/util/lerp.js";
 import { getObjectId } from "#src/util/object_id.js";
+import { computePropertyHistogram } from "#src/util/property_histogram.js";
 import { defaultStringCompare } from "#src/util/string.js";
 
 export type InlineSegmentProperty =
@@ -1186,56 +1187,6 @@ export function executeSegmentQuery(
   };
 }
 
-function updatePropertyHistogram(
-  queryResult: QueryResult,
-  property: InlineSegmentNumericalProperty,
-  bounds: DataTypeInterval,
-): PropertyHistogram {
-  const numBins = 256;
-  const { values } = property;
-  const [min, max] = bounds as [number, number];
-  const multiplier = max <= min ? 0 : numBins / (max - min);
-  const histogram = new Uint32Array(numBins + 2);
-  const { numericalConstraints } = queryResult!.query as FilterQuery;
-  const constraintIndex = numericalConstraints.findIndex(
-    (c) => c.fieldId === property.id,
-  );
-  if (constraintIndex === -1) {
-    // Property is unconstrained, just compute histogram from final result set.
-    const indices = queryResult.indices!;
-    for (let i = 0, n = indices.length; i < n; ++i) {
-      const value = values[indices[i]];
-      if (!Number.isNaN(value)) {
-        ++histogram[
-          (Math.min(numBins - 1, Math.max(-1, (value - min) * multiplier)) +
-            1) >>>
-            0
-        ];
-      }
-    }
-  } else {
-    // Property is constrained, compute histogram from intermediateIndices.
-    const intermediateIndices = queryResult.intermediateIndices!;
-    const intermediateIndicesMask = queryResult.intermediateIndicesMask!;
-    const requiredBits =
-      2 ** numericalConstraints.length - 1 - 2 ** constraintIndex;
-    for (let i = 0, n = intermediateIndices.length; i < n; ++i) {
-      const mask = intermediateIndicesMask[i];
-      if ((mask & requiredBits) === requiredBits) {
-        const value = values[intermediateIndices[i]];
-        if (!Number.isNaN(value)) {
-          ++histogram[
-            (Math.min(numBins - 1, Math.max(-1, (value - min) * multiplier)) +
-              1) >>>
-              0
-          ];
-        }
-      }
-    }
-  }
-  return { queryResult, histogram, window: bounds };
-}
-
 export function updatePropertyHistograms(
   db: PreprocessedSegmentPropertyMap | undefined,
   queryResult: QueryResult | undefined,
@@ -1249,11 +1200,15 @@ export function updatePropertyHistograms(
   }
   const { numericalProperties } = db;
   const numProperties = numericalProperties.length;
-  const indices = queryResult?.indices;
-  if (indices === undefined) {
+  const query = queryResult?.query;
+  if (
+    queryResult?.indices === undefined ||
+    query?.numericalConstraints === undefined
+  ) {
     propertyHistograms.length = 0;
     return;
   }
+  const histogramResult = { ...queryResult, query };
   for (let i = 0; i < numProperties; ++i) {
     const propertyHistogram = propertyHistograms[i];
     const propertyBounds = bounds[i];
@@ -1265,11 +1220,15 @@ export function updatePropertyHistograms(
     ) {
       continue;
     }
-    propertyHistograms[i] = updatePropertyHistogram(
-      queryResult!,
-      property,
-      propertyBounds,
-    );
+    propertyHistograms[i] = {
+      queryResult,
+      ...computePropertyHistogram(
+        property.id,
+        propertyBounds,
+        histogramResult,
+        (index) => property.values[index],
+      ),
+    };
   }
 }
 

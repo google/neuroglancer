@@ -32,7 +32,7 @@ import type { WatchableValueInterface } from "#src/trackable_value.js";
 import { WatchableValue } from "#src/trackable_value.js";
 import { createPropertyListSummaryGroup } from "#src/ui/property_list.js";
 import { animationFrameDebounce } from "#src/util/animation_frame_debounce.js";
-import { DataType } from "#src/util/data_type.js";
+import type { DataType } from "#src/util/data_type.js";
 import { RefCounted } from "#src/util/disposable.js";
 import { updateInputFieldWidth } from "#src/util/dom.js";
 import type { DataTypeInterval } from "#src/util/lerp.js";
@@ -113,13 +113,9 @@ export interface NumericalSummaryQueryResult {
 }
 
 export interface NumericalPropertiesSummaryOptions {
-  propertyLabelPosition?: "inline" | "above";
   getColumnControls?: (
     property: NumericalSummaryProperty,
   ) => PropertyColumnControl[];
-  showSortControl?: boolean;
-  showPropertyTypes?: boolean;
-  expandableProperties?: boolean;
   retainUnavailableProperties?: boolean;
   isPropertyExpanded?: (id: string) => boolean;
   onPropertyToggle?: (id: string, open: boolean) => void;
@@ -302,7 +298,6 @@ interface NumericalPropertySummaryWidget {
   propertyHistogram: NumericalPropertyHistogram | undefined;
   bounds: RangeAndWindowIntervals;
   updateColumnCheckboxes: () => void;
-  sortIcon: HTMLElement;
   resetButton: HTMLButtonElement;
   displayUnit: DisplayUnit | undefined;
   applicable: boolean;
@@ -415,21 +410,6 @@ export function toggleSortOrder(
   });
 }
 
-/** Updates a sort icon element to reflect the current sort order for `id`. */
-export function updateColumnSortIcon(
-  query: { sortBy?: SortBy[] } | undefined,
-  sortIcon: HTMLElement,
-  id: string,
-) {
-  const sortBy = query?.sortBy;
-  const order = sortBy?.find((s) => s.fieldId === id)?.order;
-  sortIcon.textContent = order === ">" ? "▼" : "▲";
-  sortIcon.style.visibility = order === undefined ? "" : "visible";
-  sortIcon.title = `Sort by ${id} in ${
-    order === "<" ? "descending" : "ascending"
-  } order`;
-}
-
 // --- NumericalPropertiesSummary -----------------------------------------------
 
 /**
@@ -440,7 +420,6 @@ export function updateColumnSortIcon(
  */
 export class NumericalPropertiesSummary extends RefCounted {
   listElement: HTMLElement | undefined;
-  summaryElement: HTMLElement | undefined;
   properties: NumericalPropertySummaryWidget[];
   propertyHistograms: NumericalPropertyHistogram[] = [];
   bounds = {
@@ -470,18 +449,8 @@ export class NumericalPropertiesSummary extends RefCounted {
     const { properties } = dataSource;
     const propertySummaries: NumericalPropertySummaryWidget[] = [];
     let listElement: HTMLElement | undefined;
-    let summaryElement: HTMLElement | undefined;
     if (properties.length > 0) {
-      listElement = document.createElement(
-        options.expandableProperties ? "div" : "details",
-      );
-      if (!options.expandableProperties) {
-        summaryElement = document.createElement("summary");
-        summaryElement.textContent = `${properties.length} numerical propert${
-          properties.length > 1 ? "ies" : "y"
-        }`;
-        listElement.appendChild(summaryElement);
-      }
+      listElement = document.createElement("div");
       listElement.classList.add(
         "neuroglancer-segment-query-result-numerical-list",
       );
@@ -495,7 +464,6 @@ export class NumericalPropertiesSummary extends RefCounted {
       }
     }
     this.listElement = listElement;
-    this.summaryElement = summaryElement;
     this.properties = propertySummaries;
     this.registerDisposer(
       this.queryResult.changed.add(() => this.handleNewQueryResult()),
@@ -635,25 +603,12 @@ export class NumericalPropertiesSummary extends RefCounted {
     }
     listElement.style.display = "";
     const { properties } = this;
-    let applicablePropertyCount = 0;
     for (let i = 0, n = properties.length; i < n; ++i) {
       this.updatePropertySummaryRendering(
         i,
         properties[i],
         propertyHistograms[i],
       );
-      if (properties[i].applicable) ++applicablePropertyCount;
-    }
-    const { summaryElement } = this;
-    if (summaryElement !== undefined) {
-      const totalPropertyCount = properties.length;
-      const countText =
-        applicablePropertyCount === totalPropertyCount
-          ? `${totalPropertyCount}`
-          : `${applicablePropertyCount}/${totalPropertyCount}`;
-      summaryElement.textContent = `${countText} numerical propert${
-        totalPropertyCount === 1 ? "y" : "ies"
-      }`;
     }
   }
 
@@ -678,25 +633,6 @@ export class NumericalPropertiesSummary extends RefCounted {
           this.roundBoundsToDisplayUnit(propertyIndex, bounds),
         ),
     );
-    const sortIcon = document.createElement("span");
-    sortIcon.classList.add(
-      "neuroglancer-segment-query-result-numerical-plot-sort",
-    );
-    const propertyLabel = document.createElement("span");
-    propertyLabel.classList.add(
-      "neuroglancer-segment-query-result-numerical-plot-label",
-    );
-    propertyLabel.append(property.id);
-    if (this.options.showSortControl !== false) {
-      propertyLabel.appendChild(sortIcon);
-      propertyLabel.addEventListener("click", () => {
-        if (!propertySummary.applicable) return;
-        const q = this.queryResult.value?.query;
-        if (q === undefined) return;
-        toggleSortOrder(q, this.setQuery, property.id);
-      });
-    }
-    if (property.description) propertyLabel.title = property.description;
     const resetButton = document.createElement("button");
     resetButton.type = "button";
     resetButton.classList.add("neuroglancer-property-summary-reset");
@@ -797,15 +733,6 @@ export class NumericalPropertiesSummary extends RefCounted {
         spacers[1].classList.add(
           "neuroglancer-segment-query-result-numerical-plot-bound-constraint-spacer",
         );
-        if (!this.options.expandableProperties) {
-          spacers[1].append(...columnCheckboxes);
-        }
-        if (
-          !this.options.expandableProperties &&
-          this.options.propertyLabelPosition !== "above"
-        ) {
-          spacers[1].appendChild(propertyLabel);
-        }
         if (property.description) {
           spacers[1].title = property.description;
         }
@@ -837,43 +764,23 @@ export class NumericalPropertiesSummary extends RefCounted {
       range: makeBoundElements("range"),
       window: makeBoundElements("window"),
     };
-    if (
-      (!this.options.expandableProperties &&
-        this.options.propertyLabelPosition === "above") ||
-      (this.options.expandableProperties &&
-        this.options.showSortControl !== false)
-    ) {
-      propertyLabel.classList.add(
-        "neuroglancer-segment-query-result-numerical-plot-label-above",
-      );
-      plotContainer.appendChild(propertyLabel);
-    }
     plotContainer.appendChild(boundElements.range.container);
     plotContainer.appendChild(plotImg);
     plotContainer.appendChild(boundElements.window.container);
-    let element: HTMLElement = plotContainer;
-    if (this.options.expandableProperties) {
-      const details = document.createElement("details");
-      details.classList.add("neuroglancer-property-summary-property");
-      details.dataset.propertyId = property.id;
-      details.open = this.options.isPropertyExpanded?.(property.id) ?? false;
-      details.addEventListener("toggle", () =>
-        this.options.onPropertyToggle?.(property.id, details.open),
-      );
-      const header = createPropertySummaryHeader(
-        property.id,
-        this.options.showPropertyTypes === false
-          ? undefined
-          : DataType[property.dataType].toLowerCase(),
-      );
-      header.append(...columnCheckboxes);
-      details.append(header);
-      if (property.description) {
-        details.append(createPropertySummaryDescription(property.description));
-      }
-      details.append(plotContainer);
-      element = details;
+    const element = document.createElement("details");
+    element.classList.add("neuroglancer-property-summary-property");
+    element.dataset.propertyId = property.id;
+    element.open = this.options.isPropertyExpanded?.(property.id) ?? false;
+    element.addEventListener("toggle", () =>
+      this.options.onPropertyToggle?.(property.id, element.open),
+    );
+    const header = createPropertySummaryHeader(property.id);
+    header.append(...columnCheckboxes);
+    element.append(header);
+    if (property.description) {
+      element.append(createPropertySummaryDescription(property.description));
     }
+    element.append(plotContainer);
     const propertySummary: NumericalPropertySummaryWidget = {
       property,
       controller,
@@ -890,7 +797,6 @@ export class NumericalPropertiesSummary extends RefCounted {
           checkbox.checked = columnControls[index].isVisible();
         });
       },
-      sortIcon,
       resetButton,
       displayUnit: undefined,
       applicable: true,
@@ -944,7 +850,6 @@ export class NumericalPropertiesSummary extends RefCounted {
       ) ?? false,
     );
     summary.updateColumnCheckboxes();
-    updateColumnSortIcon(query, summary.sortIcon, property.id);
     if (
       summary.propertyHistogram === propertyHistogram &&
       dataTypeIntervalEqual(prevWindowBounds, windowBounds) &&

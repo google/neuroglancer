@@ -22,8 +22,48 @@ import {
   PreprocessedSegmentPropertyMap,
   SegmentPropertyMap,
   unparseSegmentQuery,
+  updatePropertyHistograms,
 } from "#src/segmentation_display_state/property_map.js";
 import { DataType } from "#src/util/data_type.js";
+
+test("segment histograms ignore their own constraint but respect other constraints", () => {
+  const map = new PreprocessedSegmentPropertyMap({
+    inlineProperties: {
+      ids: BigUint64Array.of(1n, 2n, 3n, 4n, 5n),
+      properties: [
+        {
+          id: "score",
+          type: "number",
+          dataType: DataType.FLOAT32,
+          description: undefined,
+          values: Float32Array.of(-1, 0, 128, 256, NaN),
+          bounds: [-1, 256],
+        },
+        {
+          id: "grade",
+          type: "number",
+          dataType: DataType.UINT8,
+          description: undefined,
+          values: Uint8Array.of(1, 1, 0, 1, 1),
+          bounds: [0, 1],
+        },
+      ],
+    },
+  });
+  const result = executeSegmentQuery(
+    map,
+    parseSegmentQuery(map, "score=256 grade=1"),
+  );
+  expect(result.indices).toEqual(Uint8Array.of(3));
+  const histograms: Parameters<typeof updatePropertyHistograms>[2] = [];
+  updatePropertyHistograms(map, result, histograms, [
+    [0, 256],
+    [0, 256],
+  ]);
+  const bins = new Uint32Array(258);
+  bins[0] = bins[1] = bins[256] = 1;
+  expect(histograms[0].histogram).toEqual(bins);
+});
 
 describe("PreprocessedSegmentPropertyMap", () => {
   test("handles lookups correctly", () => {

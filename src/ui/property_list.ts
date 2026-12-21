@@ -79,10 +79,11 @@ export function bindPropertyListSortControl(options: {
   return { sortIcon, update };
 }
 
-export function createPropertyListQueryInput(options: {
+export function createPropertyListQueryField(options: {
   placeholder: string;
   selectOnFocus?: boolean;
-}): HTMLInputElement {
+  resultNote?: string;
+}) {
   const input = document.createElement("input");
   input.type = "text";
   input.classList.add("neuroglancer-property-list-query");
@@ -92,30 +93,19 @@ export function createPropertyListQueryInput(options: {
   if (options.selectOnFocus) {
     input.addEventListener("focus", () => input.select());
   }
-  return input;
-}
-
-export function createPropertyListQueryContainer(
-  input: HTMLInputElement,
-): HTMLDivElement {
   const container = document.createElement("div");
   container.classList.add("neuroglancer-property-list-query-container");
-  container.appendChild(input);
-  return container;
-}
-
-export function createPropertyListQueryErrors(
-  input: HTMLInputElement,
-  resultNote?: string,
-) {
   const element = document.createElement("ul");
   element.classList.add("neuroglancer-property-list-query-errors");
   element.setAttribute("aria-live", "polite");
-  const update = (errors: readonly PropertyQuerySyntaxError[] = []) => {
+  container.append(input, element);
+  const updateErrors = (errors: readonly PropertyQuerySyntaxError[] = []) => {
     const invalid = errors.length !== 0;
     input.setAttribute("aria-invalid", String(invalid));
     const messages = errors.map(({ message }) => message);
-    if (invalid && resultNote !== undefined) messages.push(resultNote);
+    if (invalid && options.resultNote !== undefined) {
+      messages.push(options.resultNote);
+    }
     if (
       element.children.length === messages.length &&
       messages.every(
@@ -132,7 +122,7 @@ export function createPropertyListQueryErrors(
       }),
     );
   };
-  return { element, update };
+  return { input, container, updateErrors };
 }
 
 export function createPropertyListSummaryGroup(options: {

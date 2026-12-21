@@ -236,24 +236,6 @@
   align-items: center;
 }
 
-.neuroglancer-segment-query-result-numerical-plot-label {
-  cursor: pointer;
-}
-
-.neuroglancer-segment-query-result-numerical-plot-label-above {
-  align-self: flex-start;
-  font-weight: bold;
-}
-
-.neuroglancer-segment-query-result-numerical-plot-sort {
-  visibility: hidden;
-}
-
-.neuroglancer-segment-query-result-numerical-plot-label:hover
-  .neuroglancer-segment-query-result-numerical-plot-sort {
-  visibility: visible;
-}
-
 .neuroglancer-segment-query-result-numerical-plot-container:hover
   .neuroglancer-segment-query-result-numerical-plot-bounds-window {
   visibility: visible;

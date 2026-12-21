@@ -401,11 +401,6 @@ test("collapsed numerical groups show filter state and expose column visibility 
     (query) => {
       queryResult.value = { ...queryResult.value!, query };
     },
-    {
-      expandableProperties: true,
-      showSortControl: false,
-      showPropertyTypes: false,
-    },
   );
   const element = summary.listElement!;
   document.body.append(element);
