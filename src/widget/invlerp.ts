@@ -363,6 +363,10 @@ class CdfPanel extends IndirectRenderedPanel {
         parent.dataType,
         () => parent.trackable.value,
         (value: InvlerpParameters) => {
+          // Dragging or wheel-zooming the range redraws every view per step.
+          // Flag it like camera motion so volume rendering uses its cheaper
+          // in-motion depth sampling until the adjustment pauses.
+          parent.display.flagContinuousCameraMotion();
           parent.trackable.value = value;
         },
       ),
