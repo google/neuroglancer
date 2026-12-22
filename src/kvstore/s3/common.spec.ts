@@ -19,7 +19,6 @@ import type { BaseKvStoreProvider } from "#src/kvstore/context.js";
 import type { KvStore } from "#src/kvstore/index.js";
 import type { KvStoreProviderRegistry } from "#src/kvstore/register.js";
 import {
-  getReadEndpointShardKey,
   getS3ReadEndpoints,
   registerProviders,
   S3KvStoreBase,
@@ -48,7 +47,8 @@ function getStore(bucket: string): KvStore {
 // is looked up once per bucket per module instance, so each test uses its own bucket names.
 const exposedRegions = new Map<string, string>([
   ["spread-bucket", "us-west-2"],
-  ["same-tile-bucket", "us-west-2"],
+  ["one-zarr-bucket", "us-west-2"],
+  ["range-bucket", "us-west-2"],
   ["shared-lookup-bucket", "eu-central-1"],
   ["write-bucket", "us-west-2"],
   ["china-bucket", "cn-north-1"],
@@ -109,16 +109,6 @@ describe("S3 read endpoints", () => {
     vi.unstubAllGlobals();
   });
 
-  test("shard key is the zarr hierarchy containing the key", () => {
-    expect(getReadEndpointShardKey("a/b.ome.zarr/0/.zarray")).toBe(
-      "a/b.ome.zarr",
-    );
-    expect(getReadEndpointShardKey("a/b.zarr")).toBe("a/b.zarr");
-    expect(getReadEndpointShardKey("a/b.zarr/c.zarr/0/0")).toBe("a/b.zarr");
-    expect(getReadEndpointShardKey("a/b.zarray")).toBe("a/b.zarray");
-    expect(getReadEndpointShardKey("a/info")).toBe("a/info");
-  });
-
   test("endpoints derived from the region", () => {
     expect(getS3ReadEndpoints("my-bucket", "us-west-2")).toEqual([
       "https://my-bucket.s3.amazonaws.com/",
@@ -145,16 +135,42 @@ describe("S3 read endpoints", () => {
     }
   });
 
-  test("all objects of one tile are read from the same endpoint", async () => {
-    const store = getStore("same-tile-bucket");
-    const urls = await Promise.all(
-      [".zattrs", "0/.zarray", "5/.zarray", "0/0/0/3/4/5"].map((k) =>
-        readUrl(store, `${tile(7)}/${k}`),
-      ),
-    );
-    const bases = new Set(urls.map((u) => u.slice(0, u.indexOf(prefix))));
-    expect(bases.size).toBe(1);
-    expect(urls[0]).toMatch(/\/tile_7\.ome\.zarr\/\.zattrs$/);
+  test("objects inside one zarr hierarchy are spread over the 5 endpoints", async () => {
+    const store = getStore("one-zarr-bucket");
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 500; ++i) {
+      const url = await readUrl(store, `${tile(7)}/0/0/0/${i}`);
+      expect(url).toMatch(new RegExp(`/tile_7\\.ome\\.zarr/0/0/0/${i}$`));
+      countReadBases(counts, url);
+    }
+    expect(counts.size).toBe(5);
+    for (const n of counts.values()) {
+      expect(n).toBeGreaterThan(500 / 5 / 2);
+    }
+  });
+
+  test("range reads of one object are spread over the 5 endpoints", async () => {
+    const store = getStore("range-bucket");
+    const key = `${tile(0)}/0/c/0/0/0`;
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 500; ++i) {
+      requestedUrls = [];
+      await store.read(key, { byteRange: { offset: i * 4096, length: 4096 } });
+      const url = requestedUrls[0].split("?")[0];
+      expect(url.endsWith(`/${key}`)).toBe(true);
+      countReadBases(counts, url);
+    }
+    expect(counts.size).toBe(5);
+    for (const n of counts.values()) {
+      expect(n).toBeGreaterThan(500 / 5 / 2);
+    }
+    // The same range always goes to the same endpoint.
+    const ranged = async () => {
+      requestedUrls = [];
+      await store.read(key, { byteRange: { offset: 8192, length: 4096 } });
+      return requestedUrls[0].split("?")[0];
+    };
+    expect(await ranged()).toBe(await ranged());
   });
 
   test("tiles are spread over the 5 endpoints of the bucket's region", async () => {

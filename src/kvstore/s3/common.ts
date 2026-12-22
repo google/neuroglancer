@@ -17,6 +17,7 @@
 import type { BaseKvStoreProvider } from "#src/kvstore/context.js";
 import { read, stat } from "#src/kvstore/http/read.js";
 import type {
+  ByteRangeRequest,
   KvStore,
   DriverListOptions,
   ListResponse,
@@ -128,19 +129,6 @@ function getS3ReadEndpointsForBucket(
   return endpoints;
 }
 
-/**
- * Returns the part of `key` that selects its read endpoint: the path up to and including the
- * first component ending in `.zarr` (e.g. one tile of a mosaic), or else the whole key.
- *
- * All objects of one zarr hierarchy are read from the same endpoint, so the chunk queue manager,
- * which limits each chunk source's downloads by the host of its first request, sees each source
- * on the single host it uses.
- */
-export function getReadEndpointShardKey(key: string): string {
-  const m = key.match(/^(.*?\.zarr)(?:\/|$)/);
-  return m === null ? key : m[1];
-}
-
 function hashString(s: string): number {
   // FNV-1a, 32-bit.
   let h = 0x811c9dc5;
@@ -185,7 +173,12 @@ export class S3KvStoreBase<
     return joinBaseUrlAndPath(baseUrl, key);
   }
 
-  private async getReadBaseUrl(key: string): Promise<string> {
+  // Picks the endpoint for a read from a hash of the key and the byte range, so that range reads
+  // of one large object (e.g. a shard) spread across the endpoints as separate objects do.
+  private async getReadBaseUrl(
+    key: string,
+    byteRange: ByteRangeRequest | undefined,
+  ): Promise<string> {
     let readBaseUrls = (this.readBaseUrls ??= this.getReadBaseUrls());
     if (readBaseUrls instanceof Promise) {
       readBaseUrls = this.readBaseUrls = await readBaseUrls;
@@ -193,7 +186,13 @@ export class S3KvStoreBase<
     if (readBaseUrls.length === 1) return readBaseUrls[0];
     const urls = readBaseUrls.filter((url) => !failedReadEndpoints.has(url));
     if (urls.length === 0) return this.baseUrl;
-    return urls[hashString(getReadEndpointShardKey(key)) % urls.length];
+    const hashKey =
+      byteRange === undefined
+        ? key
+        : "suffixLength" in byteRange
+          ? `${key}:-${byteRange.suffixLength}`
+          : `${key}:${byteRange.offset}:${byteRange.length}`;
+    return urls[hashString(hashKey) % urls.length];
   }
 
   // Random query parameter (ignored by S3) so cached responses are never
@@ -202,8 +201,9 @@ export class S3KvStoreBase<
   // this or another session writes to the bucket.
   private async getObjectUrl(
     key: string,
+    byteRange?: ByteRangeRequest,
   ): Promise<{ url: string; fetchOkImpl: FetchOk }> {
-    const readBaseUrl = await this.getReadBaseUrl(key);
+    const readBaseUrl = await this.getReadBaseUrl(key, byteRange);
     return {
       url:
         this.getBaseObjectUrl(key, readBaseUrl) +
@@ -257,7 +257,10 @@ export class S3KvStoreBase<
     key: string,
     options: DriverReadOptions,
   ): Promise<ReadResponse | undefined> {
-    const { url, fetchOkImpl } = await this.getObjectUrl(key);
+    const { url, fetchOkImpl } = await this.getObjectUrl(
+      key,
+      options.byteRange,
+    );
     return read(this, key, url, options, fetchOkImpl);
   }
 
