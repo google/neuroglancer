@@ -166,12 +166,19 @@ export class S3KvStoreBase<
     public baseUrlForDisplay: string,
     protected knownToBeVirtualHostedStyle: boolean,
     protected fetchOkImpl: FetchOk = fetchOk,
-    // Endpoints for reads, all serving the same bucket as `baseUrl`, or a promise of them.
-    // Writes, deletes and listing always use `baseUrl`.
-    protected readBaseUrls: readonly string[] | Promise<readonly string[]> = [
-      baseUrl,
-    ],
+    // Returns the endpoints for reads, all serving the same bucket as `baseUrl`, or a promise of
+    // them.  Called on the first `read` or `stat`, not here: stores are also created for each
+    // partial URL as it is typed in the data source box, and those may never read.  Writes,
+    // deletes and listing always use `baseUrl`.
+    protected getReadBaseUrls: () =>
+      | readonly string[]
+      | Promise<readonly string[]> = () => [baseUrl],
   ) {}
+
+  private readBaseUrls:
+    | readonly string[]
+    | Promise<readonly string[]>
+    | undefined;
 
   private getBaseObjectUrl(key: string, baseUrl = this.baseUrl): string {
     validateObjectKey(key);
@@ -179,7 +186,7 @@ export class S3KvStoreBase<
   }
 
   private async getReadBaseUrl(key: string): Promise<string> {
-    let { readBaseUrls } = this;
+    let readBaseUrls = (this.readBaseUrls ??= this.getReadBaseUrls());
     if (readBaseUrls instanceof Promise) {
       readBaseUrls = this.readBaseUrls = await readBaseUrls;
     }
@@ -340,7 +347,7 @@ function amazonS3Provider<
           `s3://${bucket}/`,
           /*knownToBeVirtualHostedStyle=*/ true,
           fetchOk,
-          getS3ReadEndpointsForBucket(bucket),
+          () => getS3ReadEndpointsForBucket(bucket),
         ),
         path: decodeURIComponent((path ?? "").substring(1)),
       };

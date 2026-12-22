@@ -271,4 +271,16 @@ describe("S3 read endpoints", () => {
     }
     expect(counts.size).toBe(5);
   });
+
+  test("creating a store doesn't look up the region; the first read does", async () => {
+    // The data source box creates a store for each partial URL as it is typed.
+    for (const partial of ["l", "la", "laz", "lazy", "lazy-", "lazy-bucket"]) {
+      getStore(partial);
+    }
+    const store = getStore("lazy-bucket");
+    await store.list!("", {}).catch(() => {});
+    expect(regionLookups).toEqual([]);
+    await store.read(`${tile(0)}/.zattrs`, {});
+    expect(regionLookups).toEqual(["lazy-bucket"]);
+  });
 });
