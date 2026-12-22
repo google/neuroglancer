@@ -58,11 +58,17 @@ export function fakeS3ServerFixture(
       const serverUrl = await s3Server();
       (await msw()).use(
         http.all(
-          /^https:\/\/([^/]+\.)?s3\.amazonaws\.com\/.*/,
+          // Global, regional and dual-stack names, virtual-hosted and path-style.
+          /^https:\/\/([^/]+\.)?s3(\.dualstack)?(\.[a-z0-9-]+)?\.amazonaws\.com\/.*/,
           ({ request }) => {
             const parsedServerUrl = new URL(serverUrl);
             const requestUrl = new URL(request.url);
-            const requestHost = requestUrl.host;
+            // Dual-stack names serve the same buckets over IPv6.  moto doesn't recognize
+            // path-style requests to them, so they are forwarded as the IPv4-only names.
+            const requestHost = requestUrl.host.replace(
+              /(^|\.)s3\.dualstack\./,
+              "$1s3.",
+            );
             requestUrl.protocol = parsedServerUrl.protocol;
             requestUrl.host = parsedServerUrl.host;
             const headers = request.headers;
