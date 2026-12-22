@@ -1435,13 +1435,11 @@ describe("OME-Zarr negative scales", () => {
       attrs,
       3,
     )!.multiscale;
-    // Coordinate space scales remain positive; only the transform is flipped.
     expect(Array.from(baseInfo.baseScales)).toEqual([4, 2, 1]);
     expect(coordinateSpace.scales[1]).toBeCloseTo(2e-6, 12);
     expect(Array.from(baseInfo.baseTransform)).toEqual([
       1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 50, 0, 1,
     ]);
-    // Relative to the base transform, only the half voxel offset remains.
     const t = scales[0].transform;
     expect(t[5]).toBeCloseTo(1);
     expect(t[13]).toBeCloseTo(-0.5);
@@ -1459,8 +1457,6 @@ describe("OME-Zarr negative scales", () => {
       });
       const multiscale = {
         axes,
-        // Downsampling by 2 moves the center of the first voxel by half of a
-        // base voxel in the direction of the (flipped) axis.
         datasets: [makeDataset("0", 2, 100), makeDataset("1", 4, 99)],
       };
       const attrs =
@@ -1478,8 +1474,6 @@ describe("OME-Zarr negative scales", () => {
       );
       expect(scales[0].transform[5]).toBeCloseTo(-1);
       expect(scales[1].transform[5]).toBeCloseTo(-2);
-      // The outer edge of the first voxel, (100 + 1) / 2, is the same at every
-      // scale.
       expect(scales[0].transform[13]).toBeCloseTo(50.5);
       expect(scales[1].transform[13]).toBeCloseTo(50.5);
     },

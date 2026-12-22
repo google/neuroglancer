@@ -345,8 +345,6 @@ async function resolveOmeMultiscale(
   for (let i = 0; i < rank; ++i) {
     const origin = baseScale.transform[(rank + 1) * rank + i];
     const size = baseZarrMetadata.shape[i];
-    // For OME-Zarr < 0.6, a negative scale is retained in the per-scale
-    // transform, in which case the array extends downwards from its origin.
     const flipped = baseScale.transform[(rank + 1) * i + i] < 0;
     lowerBounds[i] = flipped ? origin - size : origin;
     upperBounds[i] = flipped ? origin : origin + size;
