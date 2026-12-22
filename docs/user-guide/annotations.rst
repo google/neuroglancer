@@ -228,6 +228,35 @@ If you use the same :kbd:`Alt` +
 the annotation list, you can reorder the annotations in the list.
 
 
+Choosing annotation list columns
+--------------------------------
+
+In the :guilabel:`Filter` section of the :guilabel:`Annotations` tab, use the
+checkbox next to a property, geometry type, or coordinate to show or hide
+its list column. You can change column visibility without opening the
+property's filter controls. Annotation descriptions are always shown when
+present.
+
+The Filter and Annotations sections share the available panel height.
+The property controls scroll independently, keeping the filter query visible.
+Collapsing the Filter section leaves more room for the annotation list.
+The viewer state remembers which property groups you open, including
+numerical property groups in the :guilabel:`Segments` tab.
+
+In the filter query, use ``reviewed=true`` or ``reviewed=false`` for
+boolean properties. Use ``status=approved`` for an enum option,
+``status=approved|pending`` for either option, or ``-status=approved``
+to exclude an option.
+Coordinate filters match annotations whose extent along the filtered axis
+overlaps the requested range, even if their midpoint is outside that range.
+An annotation query can filter on up to 32 distinct numeric fields.
+If the query is invalid, an error appears below the input and the list
+is shown without applying the text query.
+A saved annotation filter also applies to the 2D and 3D views when the
+viewer state is restored, even if the :guilabel:`Annotations` tab is not open.
+The list and its filters do not include precomputed annotations, which
+remain visible in the viewport independently of the list query.
+
 .. _reordering-annotations:
 
 Reordering annotations in the list

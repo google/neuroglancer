@@ -354,6 +354,13 @@ export class AnnotationLayer extends RefCounted {
     this.registerDisposer(
       this.transform.changed.add(this.redrawNeeded.dispatch),
     );
+    if (this.source instanceof AnnotationSource) {
+      this.registerDisposer(
+        this.state.filteredAnnotationIds.changed.add(
+          this.handleChangeAffectingBuffer,
+        ),
+      );
+    }
   }
 
   get gl() {
@@ -372,12 +379,19 @@ export class AnnotationLayer extends RefCounted {
           );
         }
         this.generation = generation;
+        const segFilt = segmentationFilter(this.segmentationStates.value);
+        const filteredIds = this.state.filteredAnnotationIds.value;
+        const filter =
+          filteredIds !== null || segFilt !== undefined
+            ? (annotation: AnnotationBase) => {
+                if (filteredIds !== null && !filteredIds.has(annotation.id))
+                  return false;
+                return segFilt === undefined || segFilt(annotation);
+              }
+            : undefined;
         const serializedAnnotations = (this.serializedAnnotations =
-          serializeAnnotationSet(
-            source,
-            segmentationFilter(this.segmentationStates.value),
-          ));
-        buffer.setData(this.serializedAnnotations.data);
+          serializeAnnotationSet(source, filter));
+        buffer.setData(serializedAnnotations.data);
         this.numPickIds = computeNumPickIds(serializedAnnotations);
       }
     }

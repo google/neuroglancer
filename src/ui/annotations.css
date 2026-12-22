@@ -25,12 +25,20 @@
   position: relative;
   margin: 0px;
   padding: 0px;
-  margin-top: 2px;
   overflow-y: auto;
   height: 0px;
   flex: 1;
   flex-basis: 0px;
   min-height: 0px;
+}
+
+.neuroglancer-annotation-list-container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 0;
+  min-height: 0;
 }
 
 .neuroglancer-annotation-list-entry {
@@ -50,32 +58,184 @@
   flex: 1;
   min-height: 0px;
   align-items: stretch;
+  min-height: 0;
+}
+
+.neuroglancer-annotation-layer-view .neuroglancer-annotation-list-container,
+.neuroglancer-annotation-layer-view .neuroglancer-annotation-list {
+  height: auto;
+  flex-basis: auto;
+}
+
+.neuroglancer-annotation-filter-results {
+  flex-shrink: 0;
+}
+
+.neuroglancer-annotation-filter-results
+  details[data-hidden="true"]:not([data-filtered="true"])
+  > .neuroglancer-property-summary-header,
+.neuroglancer-annotation-filter-results
+  .neuroglancer-property-summary-boolean[data-hidden="true"]:not(
+    [data-filtered="true"]
+  )
+  > .neuroglancer-property-summary-header
+  > span,
+.neuroglancer-annotation-filter-results
+  .neuroglancer-property-summary-boolean[data-hidden="true"]:not(
+    [data-filtered="true"]
+  )
+  > .neuroglancer-property-summary-boolean-count {
+  opacity: 0.5;
+}
+
+.neuroglancer-annotation-filter-results
+  .neuroglancer-segment-query-result-tag[data-count="0"]
+  > * {
+  opacity: 0.5;
+}
+
+.neuroglancer-annotation-properties-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-weight: bold;
+}
+
+.neuroglancer-annotation-hide-derived-properties,
+.neuroglancer-annotation-show-unavailable-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: normal;
+  cursor: pointer;
 }
 
 .neuroglancer-annotation-layer-view
-  > .neuroglancer-accordion-item[data-expanded="true"]:has(
-    .neuroglancer-annotation-list
-  ) {
+  .neuroglancer-accordion-header-text
+  > .neuroglancer-property-list-statistics-count {
+  display: inline;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.neuroglancer-annotation-filter-results
+  .neuroglancer-property-list-categorical-property-options {
+  margin-left: 8px;
+}
+
+.neuroglancer-annotation-filter-results
+  .neuroglancer-property-list-categorical-property-groups {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 0px;
+  gap: 4px;
 }
 
-.neuroglancer-annotation-layer-view
-  > .neuroglancer-accordion-item[data-expanded="true"]:has(
-    .neuroglancer-annotation-list
-  )
-  > .neuroglancer-accordion-body {
+.neuroglancer-annotation-filter-results
+  .neuroglancer-property-list-categorical-property-groups
+  > .neuroglancer-property-summary-property {
+  margin-bottom: 4px;
+}
+
+.neuroglancer-annotation-filter-results .neuroglancer-property-summary-type {
+  flex: 0 0 auto;
+}
+
+.neuroglancer-annotation-filter-results .neuroglancer-property-summary-boolean {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.neuroglancer-property-summary-boolean .neuroglancer-property-summary-header {
   flex: 1;
-  min-height: 0px;
+  min-width: 0;
+  cursor: default;
+}
+
+.neuroglancer-property-summary-boolean .neuroglancer-property-summary-name {
+  flex: 0 0 auto;
+}
+
+.neuroglancer-property-summary-boolean
+  .neuroglancer-segment-query-result-tag-list {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.neuroglancer-property-summary-boolean-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.neuroglancer-annotation-filter-results .neuroglancer-property-summary-type {
+  color: #aaa;
+  font-weight: normal;
+}
+
+.neuroglancer-annotation-filter-results
+  .neuroglancer-property-list-categorical-tree-options {
+  grid-template-columns: [tree] 12px [include] min-content [exclude] min-content [tag] 1fr [count] min-content;
+}
+
+.neuroglancer-property-list-categorical-tree-options
+  .neuroglancer-segment-query-result-tag-name::before {
+  content: none;
+}
+
+.neuroglancer-property-list-categorical-tree-connector {
+  position: relative;
+  grid-column: tree;
+  min-height: 16px;
+}
+
+.neuroglancer-property-list-categorical-tree-connector::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  border-left: 1px solid #777;
+  content: "";
+}
+
+.neuroglancer-property-list-categorical-tree-connector::after {
+  position: absolute;
+  top: 50%;
+  right: 1px;
+  left: 2px;
+  border-top: 1px solid #777;
+  content: "";
+}
+
+.neuroglancer-segment-query-result-tag:last-child
+  > .neuroglancer-property-list-categorical-tree-connector::before {
+  bottom: 50%;
+}
+
+.neuroglancer-annotation-list-header-container {
+  display: grid;
+  position: relative;
+  min-height: 20px;
+  flex: 0 0 auto;
+  overflow: hidden;
 }
 
 .neuroglancer-annotation-list-header {
+  grid-area: 1 / 1;
   grid-auto-rows: min-content;
   display: grid;
   padding-bottom: 2px;
   justify-content: start;
+}
+
+.neuroglancer-annotation-list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .neuroglancer-annotation-coordinate {
@@ -130,6 +290,19 @@
 
 .neuroglancer-annotation-hover.neuroglancer-annotation-selected {
   background-color: #969;
+}
+
+.neuroglancer-annotation-type-header {
+  font-family: monospace;
+}
+
+/* Per-annotation property value cells in the annotation list */
+.neuroglancer-annotation-list-property-value {
+  font-family: monospace;
+  font-size: 0.9em;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.6);
+  padding-right: 4px;
 }
 
 .neuroglancer-annotation-dragging {
@@ -213,7 +386,10 @@ div.neuroglancer-annotation-details-description {
 
 .neuroglancer-annotations-view-dimension {
   font-family: monospace;
-  text-align: right;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  white-space: nowrap;
 }
 
 .neuroglancer-annotations-view-dimension-name {
@@ -458,4 +634,32 @@ input.neuroglancer-segment-list-entry-id {
   border-radius: 3px;
   color: #ccc;
   font-size: small;
+}
+
+/* Warning shown when measurable annotations exist but dimensions lack units */
+.neuroglancer-annotation-derived-warning {
+  padding: 2px 4px;
+  font-size: 11px;
+  color: #e0b020;
+  cursor: help;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+/* Inline enum/bool value chips shown in the description row */
+.neuroglancer-annotation-inline-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.neuroglancer-annotation-inline-chip {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  padding: 0 4px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: default;
+  white-space: nowrap;
 }

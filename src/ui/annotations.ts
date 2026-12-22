@@ -20,16 +20,38 @@
 
 import svg_help from "ikonate/icons/help.svg?raw";
 import "#src/ui/annotations.css";
-import { throttle } from "lodash-es";
+import { debounce, throttle } from "lodash-es";
+import type { DerivedAnalysisResult } from "#src/annotation/annotation_derived_properties.js";
+import {
+  analyzeDerivedProperties,
+  prettyUnit,
+} from "#src/annotation/annotation_derived_properties.js";
 import {
   AnnotationDisplayState,
   AnnotationLayerState,
 } from "#src/annotation/annotation_layer_state.js";
+import type {
+  AnnotationBoolConstraint,
+  AnnotationEnumConstraint,
+  AnnotationFilterQuery,
+  AnnotationQueryItem,
+  AnnotationQueryResult,
+  AnnotationQuerySchema,
+} from "#src/annotation/annotation_query.js";
+import {
+  buildAnnotationQueryItems,
+  buildAnnotationQuerySchema,
+  executeAnnotationQuery,
+  makeAnnotationNumericalDataSource,
+  parseAnnotationQuery,
+  unparseAnnotationQuery,
+} from "#src/annotation/annotation_query.js";
 import { MultiscaleAnnotationSource } from "#src/annotation/frontend_source.js";
 import type {
   Annotation,
   AnnotationId,
   AnnotationNumericPropertySpec,
+  AnnotationPropertySpec,
   AnnotationReference,
   AxisAlignedBoundingBox,
   Ellipsoid,
@@ -75,6 +97,7 @@ import {
 import {
   ElementVisibilityFromTrackableBoolean,
   TrackableBoolean,
+  TrackableBooleanCheckbox,
 } from "#src/trackable_boolean.js";
 import type { WatchableValueInterface } from "#src/trackable_value.js";
 import {
@@ -94,6 +117,26 @@ import {
 } from "#src/ui/annotation_properties.js";
 import { createBoundedNumberInputElement } from "#src/ui/bounded_number_input.js";
 import { getDefaultAnnotationListBindings } from "#src/ui/default_input_event_bindings.js";
+import {
+  bindPropertyListSortControl,
+  createPropertyListQueryField,
+  createPropertyListStatisticsShell,
+  type PropertyListSortDirection,
+} from "#src/ui/property_list.js";
+import type {
+  IncludeExcludeChip,
+  IncludeExcludeChipGroup,
+  NumericalSummaryDataSource,
+  NumericalSummaryQuery,
+  NumericalSummaryQueryResult,
+  PropertyColumnControl,
+} from "#src/ui/property_summary.js";
+import {
+  NumericalPropertiesSummary,
+  registerPropertySummaryDisclosure,
+  renderCategoricalPropertiesSummary,
+  setPropertySummaryExpanded,
+} from "#src/ui/property_summary.js";
 import {
   LegacyTool,
   makeToolButton,
@@ -280,6 +323,226 @@ interface AnnotationLayerViewAttachedState {
   listOffset: number;
 }
 
+type AnnotationQueryLayer = Pick<
+  UserLayer,
+  "manager" | "localCoordinateSpace"
+> & {
+  annotationStates: MergedAnnotationStates;
+};
+
+function getAnnotationDimensions(layer: AnnotationQueryLayer) {
+  const globalCoordinateSpace = layer.manager.root.coordinateSpace.value;
+  const localCoordinateSpace = layer.localCoordinateSpace.value;
+  const globalDimensionIndices: number[] = [];
+  const localDimensionIndices: number[] = [];
+  for (const [space, indices, key] of [
+    [
+      globalCoordinateSpace,
+      globalDimensionIndices,
+      "globalToRenderLayerDimensions",
+    ],
+    [
+      localCoordinateSpace,
+      localDimensionIndices,
+      "localToRenderLayerDimensions",
+    ],
+  ] as const) {
+    for (let dim = 0; dim < space.rank; ++dim) {
+      if (
+        layer.annotationStates.states.some((state) => {
+          const transform = state.transform.value;
+          return (
+            state.source instanceof AnnotationSource &&
+            transform.error === undefined &&
+            transform[key][dim] !== -1
+          );
+        })
+      ) {
+        indices.push(dim);
+      }
+    }
+  }
+  return {
+    globalCoordinateSpace,
+    localCoordinateSpace,
+    globalDimensionIndices,
+    localDimensionIndices,
+  };
+}
+
+function getAnnotationQueryData(layer: AnnotationQueryLayer) {
+  const dimensions = getAnnotationDimensions(layer);
+  const {
+    globalCoordinateSpace,
+    localCoordinateSpace,
+    globalDimensionIndices,
+    localDimensionIndices,
+  } = dimensions;
+  const globalNames = globalDimensionIndices.map(
+    (i) => globalCoordinateSpace.names[i],
+  );
+  const localNames = localDimensionIndices.map(
+    (i) => localCoordinateSpace.names[i],
+  );
+  const coordDimNames = [...globalNames, ...localNames];
+  const specs = new Map<string, AnnotationPropertySpec>();
+  const annotationsByState = new Map<AnnotationLayerState, Annotation[]>();
+  const rows: {
+    state: AnnotationLayerState;
+    annotation: Annotation;
+    chunkTransform: ChunkTransformParameters;
+  }[] = [];
+  let isMutable = false;
+  for (const state of layer.annotationStates.states) {
+    const { source } = state;
+    if (!(source instanceof AnnotationSource)) continue;
+    for (const prop of source.properties.value) {
+      if (
+        prop.type !== "rgb" &&
+        prop.type !== "rgba" &&
+        !specs.has(prop.identifier)
+      ) {
+        specs.set(prop.identifier, prop);
+      }
+    }
+    const chunkTransform = state.chunkTransform.value;
+    if (chunkTransform.error !== undefined) continue;
+    const annotations = Array.from(source);
+    isMutable ||= !source.readonly;
+    annotationsByState.set(state, annotations);
+    for (const annotation of annotations) {
+      rows.push({ state, annotation, chunkTransform });
+    }
+  }
+  const derivedAnalysis = analyzeDerivedProperties({
+    ...dimensions,
+    annotations: rows.map(({ annotation, chunkTransform }) => ({
+      id: annotation.id,
+      annotation,
+      chunkTransform,
+    })),
+  });
+  const schema = buildAnnotationQuerySchema(
+    Array.from(specs.values()),
+    coordDimNames.map((id) => ({ id, description: `${id} coordinate` })),
+    {
+      identifier: "type",
+      enumValues: [0, 1, 2, 3, 4],
+      enumLabels: ["point", "line", "bbox", "ellipsoid", "polyline"],
+    },
+    derivedAnalysis.schemas,
+  );
+  const items = buildAnnotationQueryItems(
+    rows.map(({ state, annotation, chunkTransform }) => {
+      const { globalToRenderLayerDimensions, localToRenderLayerDimensions } =
+        chunkTransform.modelTransform;
+      const positions: Float32Array[] = [];
+      let ellipsoidRadii: Float32Array | undefined;
+      visitTransformedAnnotationGeometry(
+        annotation,
+        chunkTransform,
+        (pos, isVector) => {
+          if (!isVector) {
+            positions.push(pos);
+          } else if (positions.length === 1) {
+            ellipsoidRadii = pos;
+          }
+        },
+      );
+      const coordValues = new Map<string, number>();
+      const coordBounds = new Map<string, [number, number]>();
+      const addCoords = (
+        dims: number[],
+        layerDims: readonly number[],
+        names: string[],
+      ) => {
+        if (positions.length === 0) return;
+        for (let i = 0; i < dims.length; ++i) {
+          const dim = layerDims[dims[i]];
+          if (dim === -1) continue;
+          let min = Infinity;
+          let max = -Infinity;
+          for (const pos of positions) {
+            const value = pos[dim];
+            if (value < min) min = value;
+            if (value > max) max = value;
+          }
+          if (ellipsoidRadii !== undefined) {
+            const radius = Math.abs(ellipsoidRadii[dim]);
+            min -= radius;
+            max += radius;
+          }
+          coordValues.set(names[i], (min + max) / 2);
+          coordBounds.set(names[i], [min, max]);
+        }
+      };
+      addCoords(
+        globalDimensionIndices,
+        globalToRenderLayerDimensions,
+        globalNames,
+      );
+      addCoords(
+        localDimensionIndices,
+        localToRenderLayerDimensions,
+        localNames,
+      );
+      return {
+        annotation: {
+          description: annotation.description ?? undefined,
+          properties: annotation.properties,
+        },
+        propSpecs: state.source.properties.value,
+        coordValues,
+        coordBounds,
+        annotationType: annotation.type,
+        derivedValues: derivedAnalysis.valuesByAnnotationId.get(annotation.id),
+      };
+    }),
+  );
+  const coordFieldIds = new Set(coordDimNames);
+  const observedBounds = schema.numericProps.map((prop) => {
+    const isCoordinate = coordFieldIds.has(prop.identifier);
+    let min = Infinity;
+    let max = -Infinity;
+    for (const item of items) {
+      if (isCoordinate) {
+        const bounds = item.coordBounds?.get(prop.identifier);
+        if (bounds === undefined || !bounds.every(Number.isFinite)) continue;
+        min = Math.min(min, bounds[0]);
+        max = Math.max(max, bounds[1]);
+      } else {
+        const value = item.values.get(prop.identifier);
+        if (typeof value !== "number" || Number.isNaN(value)) continue;
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+      }
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max)) return undefined;
+    return (prop.bounds = [min, max]);
+  });
+  const schemaKey = [
+    ...Array.from(specs.values(), (s) => `${s.identifier}:${s.type}`),
+    ...globalNames.map((name) => `g:${name}`),
+    ...localNames.map((name) => `l:${name}`),
+    ...derivedAnalysis.schemas.map(
+      (s) =>
+        `d:${s.identifier}:${s.baseUnit}:${s.applicableAnnotationTypes?.join(",")}`,
+    ),
+  ].join(",");
+  return {
+    annotationsByState,
+    rows,
+    items,
+    schema,
+    schemaKey,
+    observedBounds,
+    coordFieldIds,
+    declaredPropertyIds: new Set(specs.keys()),
+    derivedAnalysis,
+    isMutable,
+  };
+}
+
 export class AnnotationLayerView extends AccordionTab {
   private previousSelectedState:
     | {
@@ -297,7 +560,10 @@ export class AnnotationLayerView extends AccordionTab {
     render: (index: number) => this.render(index),
     changed: new Signal<(splices: ArraySpliceOp[]) => void>(),
   };
-  private virtualList = new VirtualList({ source: this.virtualListSource });
+  private virtualList = new VirtualList({
+    source: this.virtualListSource,
+    horizontalScroll: true,
+  });
   private listElements: {
     state: AnnotationLayerState;
     annotation: Annotation;
@@ -306,6 +572,8 @@ export class AnnotationLayerView extends AccordionTab {
   private mutableControls = document.createElement("div");
   private navRow = document.createElement("div");
   private headerRow = document.createElement("div");
+  private listHeader = document.createElement("div");
+  private listContainer = document.createElement("div");
 
   get annotationStates() {
     return this.layer.annotationStates;
@@ -330,35 +598,40 @@ export class AnnotationLayerView extends AccordionTab {
       }
     }
     for (const state of states) {
+      const { source } = state;
+      if (!(source instanceof AnnotationSource)) continue;
       const info = attachedAnnotationStates.get(state);
       if (info !== undefined) {
         newAttachedAnnotationStates.set(state, info);
         continue;
       }
-      const source = state.source;
       const refCounted = new RefCounted();
-      if (source instanceof AnnotationSource) {
-        refCounted.registerDisposer(
-          source.childAdded.add((annotation) =>
-            this.addAnnotationElement(annotation, state),
-          ),
-        );
-        refCounted.registerDisposer(
-          source.childUpdated.add((annotation) =>
-            this.updateAnnotationElement(annotation, state),
-          ),
-        );
-        refCounted.registerDisposer(
-          source.childDeleted.add((annotationId) =>
-            this.deleteAnnotationElement(annotationId, state),
-          ),
-        );
-        refCounted.registerDisposer(
-          source.childrenReordered.add(this.forceUpdateView),
-        );
-      }
+      refCounted.registerDisposer(
+        source.childAdded.add((annotation) =>
+          this.addAnnotationElement(annotation, state),
+        ),
+      );
+      refCounted.registerDisposer(
+        source.childUpdated.add((annotation) =>
+          this.updateAnnotationElement(annotation, state),
+        ),
+      );
+      refCounted.registerDisposer(
+        source.childDeleted.add((annotationId) =>
+          this.deleteAnnotationElement(annotationId, state),
+        ),
+      );
+      refCounted.registerDisposer(
+        source.childrenReordered.add(this.forceUpdateView),
+      );
       refCounted.registerDisposer(
         state.transform.changed.add(this.forceUpdateView),
+      );
+      refCounted.registerDisposer(
+        source.properties.changed.add(() => {
+          ++this.curColumnConfigGeneration;
+          this.forceUpdateView();
+        }),
       );
       newAttachedAnnotationStates.set(state, {
         refCounted,
@@ -380,46 +653,67 @@ export class AnnotationLayerView extends AccordionTab {
 
   private globalDimensionIndices: number[] = [];
   private localDimensionIndices: number[] = [];
+  private shownGlobalDimensionIndices: number[] = [];
+  private shownLocalDimensionIndices: number[] = [];
   private curCoordinateSpaceGeneration = -1;
   private prevCoordinateSpaceGeneration = -1;
   private columnWidths: number[] = [];
   private gridTemplate = "";
+  // Property column state
+  private shownPropertyIds = new Set<string>();
+  private sortState: { propertyId: string; order: "asc" | "desc" } | undefined =
+    undefined;
+  private curColumnConfigGeneration = 0;
+  private prevColumnConfigGeneration = -1;
+  private numDimColumns = 0;
+  private shownColumns: readonly AnnotationListColumn[] = [];
+  private flatIndicesByState:
+    | Map<AnnotationLayerState, Map<AnnotationId, number>>
+    | undefined;
+  private queryInput!: HTMLInputElement;
+  private updateQueryErrors: ReturnType<
+    typeof createPropertyListQueryField
+  >["updateErrors"];
+  private annotationQueryResult = new WatchableValue<
+    AnnotationQueryResult | undefined
+  >(undefined);
+  private annotationQueryItems: AnnotationQueryItem[] = [];
+  private annotationQuerySchema: AnnotationQuerySchema =
+    buildAnnotationQuerySchema([]);
+  private annotationQuerySchemaKey = "";
+  private coordFieldIds: ReadonlySet<string> = new Set();
+  private derivedAnalysis: DerivedAnalysisResult | undefined;
+  private queryStatistics = createPropertyListStatisticsShell();
+  private queryStatisticsElement = this.queryStatistics.count;
+  private categoricalSummaryContainer = document.createElement("div");
+  private typeSummaryContainer = document.createElement("div");
+  private numericalSummaryContainer = document.createElement("div");
+  private derivedSummaryContainer = document.createElement("div");
+  private derivedWarningElement = document.createElement("div");
+  private numericalPropertiesSummary: NumericalPropertiesSummary | undefined;
+  private numericalDataSource: NumericalSummaryDataSource | undefined;
+  private numericalBoundsInitialized = false;
+
+  private setPropertyExpanded(id: string, open: boolean) {
+    setPropertySummaryExpanded(
+      this.layer.annotationListExpandedProperties,
+      id,
+      open,
+    );
+  }
+
+  private updateListOverflow = () => {
+    const { element, scrollContent } = this.virtualList;
+    scrollContent.style.minWidth = `${Math.max(
+      element.clientWidth,
+      this.headerRow.scrollWidth,
+    )}px`;
+    this.headerRow.style.transform = `translateX(${-element.scrollLeft}px)`;
+  };
 
   private updateCoordinateSpace() {
-    const localCoordinateSpace = this.layer.localCoordinateSpace.value;
-    const globalCoordinateSpace = this.layer.manager.root.coordinateSpace.value;
-    const globalDimensionIndices: number[] = [];
-    const localDimensionIndices: number[] = [];
-    for (
-      let globalDim = 0, globalRank = globalCoordinateSpace.rank;
-      globalDim < globalRank;
-      ++globalDim
-    ) {
-      if (
-        this.annotationStates.states.some((state) => {
-          const transform = state.transform.value;
-          if (transform.error !== undefined) return false;
-          return transform.globalToRenderLayerDimensions[globalDim] !== -1;
-        })
-      ) {
-        globalDimensionIndices.push(globalDim);
-      }
-    }
-    for (
-      let localDim = 0, localRank = localCoordinateSpace.rank;
-      localDim < localRank;
-      ++localDim
-    ) {
-      if (
-        this.annotationStates.states.some((state) => {
-          const transform = state.transform.value;
-          if (transform.error !== undefined) return false;
-          return transform.localToRenderLayerDimensions[localDim] !== -1;
-        })
-      ) {
-        localDimensionIndices.push(localDim);
-      }
-    }
+    const { localDimensionIndices, globalDimensionIndices } =
+      getAnnotationDimensions(this.layer);
     this.localDimensionIndices = localDimensionIndices;
     this.globalDimensionIndices = globalDimensionIndices;
     ++this.curCoordinateSpaceGeneration;
@@ -428,7 +722,7 @@ export class AnnotationLayerView extends AccordionTab {
   constructor(
     public layer: Borrowed<UserLayerWithAnnotations>,
     public displayState: AnnotationDisplayState,
-    public annotationAccordionState: AccordionState,
+    annotationAccordionState: AccordionState,
   ) {
     super(annotationAccordionState);
     this.element.classList.add("neuroglancer-annotation-layer-view");
@@ -565,13 +859,176 @@ export class AnnotationLayerView extends AccordionTab {
         title: "Select next annotation (click to bind key)",
       }),
     );
-    toolbox.appendChild(navRow);
+    const listToolbar = document.createElement("div");
+    listToolbar.classList.add("neuroglancer-annotation-list-toolbar");
+    listToolbar.append(navRow);
+    toolbox.appendChild(listToolbar);
+    this.appendChild(toolbox, ANNOTATION_SECTION_JSON_KEY);
+    const {
+      input: queryInput,
+      container,
+      updateErrors,
+    } = createPropertyListQueryField({
+      placeholder:
+        "Filter: text, /regexp/, bool=true, prop=option, prop<N, <sort, |col",
+      resultNote: "The list is shown without applying this text query.",
+    });
+    this.queryInput = queryInput;
+    this.updateQueryErrors = updateErrors;
+    this.appendChild(container, FILTER_SECTION_JSON_KEY);
 
-    this.appendChild(toolbox);
-    this.appendChild(this.headerRow);
+    this.queryStatisticsElement.classList.add(
+      "neuroglancer-property-list-status",
+    );
+    const annotationSection = this.sections.find(
+      (section) => section.jsonKey === ANNOTATION_SECTION_JSON_KEY,
+    )!;
+    annotationSection.container.classList.add(
+      "neuroglancer-property-list-matches",
+    );
+    const annotationHeader = annotationSection.header.querySelector(
+      ".neuroglancer-accordion-header-text",
+    )!;
+    annotationHeader.append(" ", this.queryStatisticsElement);
+    this.queryStatistics.content.classList.add(
+      "neuroglancer-annotation-filter-results",
+    );
+    registerPropertySummaryDisclosure(
+      this,
+      this.queryStatistics.content,
+      this.layer.annotationListExpandedProperties,
+    );
+    this.categoricalSummaryContainer.style.display = "none";
+    this.numericalSummaryContainer.style.display = "none";
+    this.derivedSummaryContainer.style.display = "none";
+    this.derivedWarningElement.classList.add(
+      "neuroglancer-annotation-derived-warning",
+    );
+    this.derivedWarningElement.textContent = "⚠ measurements unavailable";
+    this.derivedWarningElement.style.display = "none";
+    const propertiesHeader = document.createElement("div");
+    propertiesHeader.classList.add("neuroglancer-annotation-properties-header");
+    propertiesHeader.textContent = "Properties";
+    const hideDerivedLabel = document.createElement("label");
+    hideDerivedLabel.classList.add(
+      "neuroglancer-annotation-hide-derived-properties",
+    );
+    const hideDerivedCheckbox = this.registerDisposer(
+      new TrackableBooleanCheckbox(
+        this.layer.annotationListHideDerivedProperties,
+      ),
+    ).element;
+    hideDerivedLabel.append(hideDerivedCheckbox, "Hide derived properties");
+    this.derivedSummaryContainer.hidden =
+      this.layer.annotationListHideDerivedProperties.value;
+    this.registerDisposer(
+      this.layer.annotationListHideDerivedProperties.changed.add(() => {
+        this.derivedSummaryContainer.hidden =
+          this.layer.annotationListHideDerivedProperties.value;
+      }),
+    );
+    const showUnavailableLabel = document.createElement("label");
+    showUnavailableLabel.classList.add(
+      "neuroglancer-annotation-show-unavailable-options",
+    );
+    const showUnavailableCheckbox = this.registerDisposer(
+      new TrackableBooleanCheckbox(
+        this.layer.annotationListShowUnavailableOptions,
+      ),
+    ).element;
+    showUnavailableLabel.append(
+      showUnavailableCheckbox,
+      "Show unavailable options",
+    );
+    this.registerDisposer(
+      this.layer.annotationListShowUnavailableOptions.changed.add(() => {
+        const result = this.annotationQueryResult.value;
+        if (result !== undefined) this.updateQueryStatistics(result);
+      }),
+    );
+    propertiesHeader.append(hideDerivedLabel, showUnavailableLabel);
+    this.queryStatistics.content.append(
+      propertiesHeader,
+      this.typeSummaryContainer,
+      this.numericalSummaryContainer,
+      this.categoricalSummaryContainer,
+      this.derivedSummaryContainer,
+      this.derivedWarningElement,
+    );
+    const filterResults = document.createElement("div");
+    filterResults.classList.add("neuroglancer-property-list-filter-results");
+    filterResults.appendChild(this.queryStatistics.root);
+    this.appendChild(filterResults, FILTER_SECTION_JSON_KEY);
+    this.sections
+      .find((section) => section.jsonKey === FILTER_SECTION_JSON_KEY)!
+      .container.classList.add("neuroglancer-property-list-filter");
+
+    const debouncedQuery = this.registerCancellable(
+      debounce(() => {
+        this.forceUpdateView();
+      }, 200),
+    );
+    queryInput.addEventListener("input", () => {
+      this.layer.annotationListQuery.value = queryInput.value;
+    });
+    this.registerDisposer(
+      this.layer.annotationListQuery.changed.add(() => {
+        queryInput.value = this.layer.annotationListQuery.value;
+        debouncedQuery();
+      }),
+    );
+
+    // Ensure NumericalPropertiesSummary is disposed on cleanup.
+    this.registerDisposer(() => {
+      this.numericalPropertiesSummary?.dispose();
+      this.numericalPropertiesSummary = undefined;
+    });
+
     const { virtualList } = this;
     virtualList.element.classList.add("neuroglancer-annotation-list");
-    this.appendChild(virtualList.element);
+    virtualList.scrollContent.style.width = "100%";
+    virtualList.header.style.display = "none";
+    this.listHeader.classList.add(
+      "neuroglancer-annotation-list-header-container",
+      "neuroglancer-property-list-header",
+    );
+    this.listHeader.append(this.headerRow);
+    const { listContainer } = this;
+    listContainer.classList.add("neuroglancer-annotation-list-container");
+    listContainer.append(this.listHeader, virtualList.element);
+    this.appendChild(listContainer, ANNOTATION_SECTION_JSON_KEY);
+    this.registerEventListener(
+      virtualList.element,
+      "scroll",
+      this.updateListOverflow,
+    );
+    this.registerEventListener(
+      this.listHeader,
+      "wheel",
+      (event) => {
+        if (!(event instanceof WheelEvent)) return;
+        const delta = event.deltaX || (event.shiftKey ? event.deltaY : 0);
+        if (delta === 0) return;
+        const scroller = virtualList.element;
+        const multiplier =
+          event.deltaMode === WheelEvent.DOM_DELTA_LINE
+            ? 16
+            : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+              ? scroller.clientWidth
+              : 1;
+        const previousScrollLeft = scroller.scrollLeft;
+        scroller.scrollLeft += delta * multiplier;
+        if (scroller.scrollLeft === previousScrollLeft) return;
+        event.preventDefault();
+        event.stopPropagation();
+      },
+      { passive: false },
+    );
+    const overflowObserver = new ResizeObserver(this.updateListOverflow);
+    overflowObserver.observe(virtualList.element);
+    overflowObserver.observe(virtualList.scrollContent);
+    overflowObserver.observe(this.headerRow);
+    this.registerDisposer(() => overflowObserver.disconnect());
     this.virtualList.element.addEventListener("mouseleave", () => {
       this.displayState.hoverState.value = undefined;
     });
@@ -601,10 +1058,22 @@ export class AnnotationLayerView extends AccordionTab {
         this.updateView();
       }),
     );
+    // Initialize column/sort/query state from persisted layer values.
+    for (const id of this.layer.annotationListShownColumns.value) {
+      this.shownPropertyIds.add(id);
+    }
+    const persistedSort = this.layer.annotationListSortState.value;
+    if (persistedSort !== null) {
+      this.sortState = persistedSort;
+    }
+    this.queryInput.value = this.layer.annotationListQuery.value;
     this.updateCoordinateSpace();
     this.updateAttachedAnnotationLayerStates();
     this.updateSelectionView();
     this.setupListReorder();
+    this.registerDisposer(() => {
+      this.layer.annotationListOrder = undefined;
+    });
   }
 
   private findStateForAnnotationId(
@@ -768,13 +1237,19 @@ export class AnnotationLayerView extends AccordionTab {
     id: AnnotationId,
     scrollIntoView = false,
   ): HTMLElement | undefined {
+    if (this.flatIndicesByState !== undefined) {
+      const listIndex = this.flatIndicesByState.get(state)?.get(id);
+      if (listIndex === undefined) return undefined;
+      if (scrollIntoView) this.virtualList.scrollItemIntoView(listIndex);
+      return this.virtualList.getItemElement(listIndex);
+    }
     const attached = this.attachedAnnotationStates.get(state);
     if (attached === undefined) return undefined;
     const index = attached.idToIndex.get(id);
     if (index === undefined) return undefined;
     const listIndex = attached.listOffset + index;
     if (scrollIntoView) {
-      this.virtualList.scrollItemIntoView(index);
+      this.virtualList.scrollItemIntoView(listIndex);
     }
     return this.virtualList.getItemElement(listIndex);
   }
@@ -868,16 +1343,31 @@ export class AnnotationLayerView extends AccordionTab {
     const {
       layer,
       gridTemplate,
-      globalDimensionIndices,
-      localDimensionIndices,
+      shownGlobalDimensionIndices,
+      shownLocalDimensionIndices,
+      shownColumns,
+      numDimColumns,
     } = this;
+    // Fill per-annotation derived values into the (shared) column descriptors.
+    const derivedValues = this.derivedAnalysis?.valuesByAnnotationId.get(
+      annotation.id,
+    );
+    const columns = shownColumns.map((c) =>
+      c.baseUnit !== undefined
+        ? { ...c, derivedValue: derivedValues?.get(c.identifier) }
+        : c,
+    );
     const [element, elementColumnWidths] = makeAnnotationListElement(
       layer,
       annotation,
       state,
       gridTemplate,
-      globalDimensionIndices,
-      localDimensionIndices,
+      shownGlobalDimensionIndices,
+      shownLocalDimensionIndices,
+      columns.length > 0
+        ? { columns, dimColumnCount: numDimColumns }
+        : undefined,
+      this.layer.annotationListTypeColumnVisible.value,
     );
     for (const [column, width] of elementColumnWidths.entries()) {
       this.setColumnWidth(column, width);
@@ -908,36 +1398,676 @@ export class AnnotationLayerView extends AccordionTab {
     );
   }
 
+  private getAllPropertySpecs(): AnnotationPropertySpec[] {
+    const seen = new Set<string>();
+    const result: AnnotationPropertySpec[] = [];
+    for (const [state] of this.attachedAnnotationStates) {
+      for (const prop of state.source.properties.value) {
+        if (
+          !seen.has(prop.identifier) &&
+          prop.type !== "rgb" &&
+          prop.type !== "rgba"
+        ) {
+          seen.add(prop.identifier);
+          result.push(prop);
+        }
+      }
+    }
+    return result;
+  }
+
+  private setPropertyColumnVisible(fieldId: string, visible: boolean) {
+    const { shownPropertyIds } = this;
+    if (shownPropertyIds.has(fieldId) === visible) return;
+    if (!visible) {
+      shownPropertyIds.delete(fieldId);
+      if (this.sortState?.propertyId === fieldId) {
+        this.sortState = undefined;
+        this.layer.annotationListSortState.value = null;
+      }
+    } else {
+      shownPropertyIds.add(fieldId);
+    }
+    this.layer.annotationListShownColumns.value = [...shownPropertyIds];
+    ++this.curColumnConfigGeneration;
+    this.forceUpdateView();
+  }
+
+  private setTypeColumnVisible(visible: boolean) {
+    this.layer.annotationListTypeColumnVisible.value = visible;
+    if (!visible && this.sortState?.propertyId === "type") {
+      this.sortState = undefined;
+      this.layer.annotationListSortState.value = null;
+    }
+    ++this.curColumnConfigGeneration;
+    this.forceUpdateView();
+  }
+
+  private getCoordinateColumnId(kind: "global" | "local", name: string) {
+    return `${kind}:${name}`;
+  }
+
+  private setCoordinateColumnVisible(
+    kind: "global" | "local",
+    name: string,
+    visible: boolean,
+  ) {
+    const id = this.getCoordinateColumnId(kind, name);
+    const hidden = new Set(this.layer.annotationListHiddenCoordinates.value);
+    if (visible) {
+      hidden.delete(id);
+    } else {
+      hidden.add(id);
+      if (this.sortState?.propertyId === name) {
+        this.sortState = undefined;
+        this.layer.annotationListSortState.value = null;
+      }
+    }
+    this.layer.annotationListHiddenCoordinates.value = [...hidden];
+    ++this.curColumnConfigGeneration;
+    this.forceUpdateView();
+  }
+
+  private getPropertyColumnControl(id: string) {
+    return {
+      label: id,
+      isVisible: () => this.shownPropertyIds.has(id),
+      setVisible: (visible: boolean) =>
+        this.setPropertyColumnVisible(id, visible),
+    };
+  }
+
+  private getFieldColumnControls(id: string, showProperty: boolean) {
+    const controls: PropertyColumnControl[] =
+      this.getCoordinateColumnControls(id);
+    if (id === "type") {
+      controls.push({
+        label: "geometry type",
+        isVisible: () => this.layer.annotationListTypeColumnVisible.value,
+        setVisible: (visible) => this.setTypeColumnVisible(visible),
+      });
+    }
+    if (showProperty) controls.push(this.getPropertyColumnControl(id));
+    return controls;
+  }
+
+  private getCoordinateColumnControls(id: string) {
+    const getControl = (
+      kind: "global" | "local",
+      coordinateSpace: CoordinateSpace,
+      indices: readonly number[],
+    ) => {
+      if (!indices.some((index) => coordinateSpace.names[index] === id))
+        return [];
+      return [
+        {
+          label: kind === "global" ? id : `${id} (local)`,
+          isVisible: () =>
+            !this.layer.annotationListHiddenCoordinates.value.includes(
+              this.getCoordinateColumnId(kind, id),
+            ),
+          setVisible: (visible: boolean) =>
+            this.setCoordinateColumnVisible(kind, id, visible),
+        },
+      ];
+    };
+    return [
+      ...getControl(
+        "global",
+        this.layer.manager.root.coordinateSpace.value,
+        this.globalDimensionIndices,
+      ),
+      ...getControl(
+        "local",
+        this.layer.localCoordinateSpace.value,
+        this.localDimensionIndices,
+      ),
+    ];
+  }
+
+  private getSortDirection(
+    fieldId: string,
+  ): PropertyListSortDirection | undefined {
+    if (this.sortState?.propertyId !== fieldId) return undefined;
+    return this.sortState.order === "asc" ? "ascending" : "descending";
+  }
+
+  private setSortDirection(
+    fieldId: string,
+    direction: PropertyListSortDirection | undefined,
+  ) {
+    this.sortState =
+      direction === undefined
+        ? undefined
+        : {
+            propertyId: fieldId,
+            order: direction === "ascending" ? "asc" : "desc",
+          };
+    this.layer.annotationListSortState.value = this.sortState ?? null;
+    this.writeCurrentStateToQueryText({
+      sortBy:
+        direction === undefined
+          ? []
+          : [
+              {
+                fieldId,
+                order: direction === "ascending" ? "<" : ">",
+              },
+            ],
+    });
+    ++this.curColumnConfigGeneration;
+    this.forceUpdateView();
+  }
+
+  private bindSortControl(label: HTMLElement, fieldId: string) {
+    return bindPropertyListSortControl({
+      label,
+      fieldId,
+      allowClear: true,
+      getDirection: () => this.getSortDirection(fieldId),
+      onChange: (direction) => this.setSortDirection(fieldId, direction),
+    });
+  }
+
+  private createPropertyColumnHeader(
+    identifier: string,
+    label: string = identifier,
+    description?: string,
+  ): HTMLDivElement {
+    const header = document.createElement("div");
+    header.classList.add("neuroglancer-property-list-column-sort");
+    const name = document.createElement("span");
+    name.classList.add("neuroglancer-property-list-column-sort-name");
+    name.textContent = label;
+    if (description) name.title = description;
+    header.appendChild(name);
+    this.bindSortControl(header, identifier);
+    return header;
+  }
+
+  private rebuildNumericalSummary(declaredPropertyIds: ReadonlySet<string>) {
+    this.numericalPropertiesSummary?.dispose();
+    this.numericalPropertiesSummary = undefined;
+    removeChildren(this.numericalSummaryContainer);
+    removeChildren(this.derivedSummaryContainer);
+    this.derivedSummaryContainer.style.display = "none";
+    if (this.annotationQuerySchema.numericProps.length === 0) {
+      this.numericalSummaryContainer.style.display = "none";
+      this.updateStatisticsVisibility();
+      return;
+    }
+    const dataSource = makeAnnotationNumericalDataSource(
+      this.annotationQuerySchema,
+      () => this.annotationQueryItems,
+    );
+    this.numericalDataSource = dataSource;
+    this.numericalBoundsInitialized = false;
+    const summary = new NumericalPropertiesSummary(
+      dataSource,
+      this.annotationQueryResult as unknown as WatchableValueInterface<
+        NumericalSummaryQueryResult | undefined
+      >,
+      this.setNumericalSummaryQuery,
+      {
+        getColumnControls: (property) =>
+          this.getFieldColumnControls(
+            property.id,
+            property.columnToggleable !== false,
+          ),
+        retainUnavailableProperties: true,
+        isPropertyExpanded: (id) =>
+          this.layer.annotationListExpandedProperties.value.includes(id),
+        onPropertyToggle: (id, open) => {
+          this.setPropertyExpanded(id, open);
+        },
+      },
+    );
+    this.numericalPropertiesSummary = summary;
+    if (summary.listElement !== undefined) {
+      this.numericalSummaryContainer.appendChild(summary.listElement);
+      for (const property of summary.properties) {
+        if (
+          property.property.columnToggleable !== false &&
+          !declaredPropertyIds.has(property.property.id)
+        ) {
+          this.derivedSummaryContainer.appendChild(property.element);
+        }
+      }
+      this.numericalSummaryContainer.style.display =
+        summary.listElement.childElementCount === 0 ? "none" : "";
+      this.derivedSummaryContainer.style.display =
+        this.derivedSummaryContainer.childElementCount === 0 ? "none" : "";
+    }
+    this.updateStatisticsVisibility();
+  }
+
+  private updateDerivedWarning(warning: string | undefined) {
+    const el = this.derivedWarningElement;
+    if (warning === undefined) {
+      el.style.display = "none";
+      el.title = "";
+    } else {
+      el.style.display = "";
+      el.title = warning;
+    }
+    this.updateStatisticsVisibility();
+  }
+
+  private updateStatisticsVisibility() {
+    const visible = [
+      this.typeSummaryContainer,
+      this.categoricalSummaryContainer,
+      this.numericalSummaryContainer,
+      this.derivedSummaryContainer,
+      this.derivedWarningElement,
+    ].some((element) => element.style.display !== "none");
+    this.queryStatistics.setVisible(visible);
+  }
+
+  private syncNumericalBounds(
+    observedBounds: ReturnType<typeof getAnnotationQueryData>["observedBounds"],
+  ) {
+    const { numericalDataSource, numericalPropertiesSummary } = this;
+    if (!numericalDataSource || !numericalPropertiesSummary) return;
+    const { properties } = numericalDataSource;
+    const windowWatchable = numericalPropertiesSummary.bounds.window;
+    let windowUpdated = false;
+    for (let i = 0; i < properties.length; i++) {
+      const prop = properties[i];
+      const bounds = observedBounds[i];
+      if (bounds === undefined) continue;
+      prop.bounds = bounds;
+      if (!this.numericalBoundsInitialized) {
+        windowWatchable.value[i] = bounds;
+        windowUpdated = true;
+      }
+    }
+    if (!this.numericalBoundsInitialized && windowUpdated) {
+      this.numericalBoundsInitialized = true;
+      windowWatchable.changed.dispatch();
+    }
+  }
+
+  /**
+   * Write the effective filter/sort state back to the text query box so GUI
+   * interactions are visible to the user (mirrors segment-properties behaviour).
+   * `overrides` replaces specific fields; all others come from the last result's
+   * query (preserving prefix/regexp and any already-written constraints).
+   */
+  private writeCurrentStateToQueryText(
+    overrides: Partial<AnnotationFilterQuery>,
+  ) {
+    const lastQuery = this.annotationQueryResult.value?.query as
+      | AnnotationFilterQuery
+      | undefined;
+    const q: AnnotationFilterQuery = {
+      prefix: lastQuery?.prefix,
+      regexp: lastQuery?.regexp,
+      numericalConstraints: lastQuery?.numericalConstraints ?? [],
+      enumConstraints: lastQuery?.enumConstraints ?? [],
+      boolConstraints: lastQuery?.boolConstraints ?? [],
+      sortBy: lastQuery?.sortBy ?? [],
+      includeColumns: [],
+      ...overrides,
+    };
+    const schemaBoundsMap = new Map(
+      this.annotationQuerySchema.numericProps.map((p) => [
+        p.identifier,
+        p.bounds as [number, number],
+      ]),
+    );
+    const schemaBaseUnitMap = new Map(
+      this.annotationQuerySchema.numericProps
+        .filter((p) => p.baseUnit !== undefined)
+        .map((p) => [p.identifier, p.baseUnit!]),
+    );
+    const schemaEnumLabelMap = new Map(
+      this.annotationQuerySchema.enumProps.map((property) => [
+        property.identifier,
+        new Map(
+          property.enumValues.map((value, index) => [
+            value,
+            property.enumLabels[index],
+          ]),
+        ),
+      ]),
+    );
+    const text = unparseAnnotationQuery(
+      q,
+      schemaBoundsMap,
+      schemaBaseUnitMap,
+      schemaEnumLabelMap,
+    );
+    this.queryInput.value = text;
+    this.layer.annotationListQuery.value = text;
+  }
+
+  private setNumericalSummaryQuery = (query: NumericalSummaryQuery) => {
+    this.writeCurrentStateToQueryText({
+      numericalConstraints: query.numericalConstraints,
+      sortBy: query.sortBy,
+    });
+    // Merge includeColumns: keep non-numeric shown columns, update numeric ones.
+    const numericIds = new Set(
+      this.annotationQuerySchema.numericProps.map((p) => p.identifier),
+    );
+    const newShown = new Set<string>();
+    for (const id of this.shownPropertyIds) {
+      if (!numericIds.has(id)) newShown.add(id);
+    }
+    for (const id of query.includeColumns) {
+      newShown.add(id);
+    }
+    this.shownPropertyIds = newShown;
+    this.layer.annotationListShownColumns.value = [...newShown];
+    // Sync sortBy → sortState (first non-index/description sort).
+    const firstSort = query.sortBy.find(
+      (s) => s.fieldId !== "index" && s.fieldId !== "description",
+    );
+    this.sortState =
+      firstSort !== undefined
+        ? {
+            propertyId: firstSort.fieldId,
+            order: firstSort.order === "<" ? "asc" : "desc",
+          }
+        : undefined;
+    this.layer.annotationListSortState.value = this.sortState ?? null;
+    ++this.curColumnConfigGeneration;
+    this.forceUpdateView();
+  };
+
+  private updateQueryStatistics(result: AnnotationQueryResult) {
+    const { queryStatisticsElement } = this;
+    const focusedColumnLabel = document.activeElement?.matches(
+      ".neuroglancer-property-summary-column",
+    )
+      ? document.activeElement.getAttribute("aria-label")
+      : null;
+    removeChildren(queryStatisticsElement);
+    const schema = this.annotationQuerySchema;
+    queryStatisticsElement.textContent = `(${result.count}/${result.total})`;
+    const items = this.annotationQueryItems;
+    const indices = result.indices!;
+    const availablePropertyIds = new Set<string>();
+    for (let resultIndex = 0; resultIndex < indices.length; ++resultIndex) {
+      for (const [id, value] of items[indices[resultIndex]].values) {
+        if (typeof value === "boolean" || !Number.isNaN(value)) {
+          availablePropertyIds.add(id);
+        }
+      }
+    }
+    removeChildren(this.typeSummaryContainer);
+    const numericalList = this.numericalPropertiesSummary?.listElement;
+    if (numericalList !== undefined) {
+      for (const summary of this.numericalPropertiesSummary!.properties) {
+        const available =
+          summary.applicable && availablePropertyIds.has(summary.property.id);
+        summary.element.dataset.hidden = String(!available);
+      }
+    }
+    const groups: IncludeExcludeChipGroup[] = [];
+    const hasStoredType = this.getAllPropertySpecs().some(
+      (property) =>
+        property.identifier === "type" &&
+        property.type !== "rgb" &&
+        property.type !== "rgba",
+    );
+    const lastQuery = this.annotationQueryResult.value?.query as
+      | AnnotationFilterQuery
+      | undefined;
+    for (const prop of schema.enumProps) {
+      const chips: IncludeExcludeChip[] = [];
+      const constraint = lastQuery?.enumConstraints.find(
+        (c) => c.fieldId === prop.identifier,
+      );
+      const optionResult =
+        constraint === undefined
+          ? result
+          : executeAnnotationQuery(
+              items,
+              {
+                ...result.query,
+                enumConstraints: result.query.enumConstraints.filter(
+                  (entry) => entry.fieldId !== prop.identifier,
+                ),
+                sortBy: [],
+              },
+              this.coordFieldIds,
+            );
+      const availableCounts = new Map<number, number>();
+      const optionIndices = optionResult.indices!;
+      for (let index = 0; index < optionIndices.length; ++index) {
+        const v = items[optionIndices[index]].values.get(prop.identifier);
+        if (typeof v === "number") {
+          availableCounts.set(v, (availableCounts.get(v) ?? 0) + 1);
+        }
+      }
+      const counts = new Map<number, number>();
+      for (let index = 0; index < indices.length; ++index) {
+        const value = items[indices[index]].values.get(prop.identifier);
+        if (typeof value === "number") {
+          counts.set(value, (counts.get(value) ?? 0) + 1);
+        }
+      }
+      for (let vi = 0; vi < prop.enumValues.length; ++vi) {
+        const val = prop.enumValues[vi];
+        const label = prop.enumLabels[vi];
+        const count = counts.get(val) ?? 0;
+        const fieldId = prop.identifier;
+        const included = constraint?.include.includes(val) ?? false;
+        const excluded = constraint?.exclude.includes(val) ?? false;
+        if (
+          !this.layer.annotationListShowUnavailableOptions.value &&
+          (availableCounts.get(val) ?? 0) === 0 &&
+          !included &&
+          !excluded
+        ) {
+          continue;
+        }
+        chips.push({
+          key: `${fieldId}=${val}`,
+          label,
+          count,
+          displayCount: availableCounts.get(val) ?? 0,
+          totalCount: result.count,
+          included,
+          excluded,
+          onToggle: (target, value) => {
+            const curEnumConstraints =
+              (
+                this.annotationQueryResult.value?.query as
+                  | AnnotationFilterQuery
+                  | undefined
+              )?.enumConstraints ?? [];
+            const existing = curEnumConstraints.find(
+              (c) => c.fieldId === fieldId,
+            );
+            let newInc = existing?.include ?? [];
+            let newExc = existing?.exclude ?? [];
+            if (target === "include") {
+              newInc = value
+                ? [...newInc, val]
+                : newInc.filter((v) => v !== val);
+              if (value) newExc = newExc.filter((v) => v !== val);
+            } else {
+              newExc = value
+                ? [...newExc, val]
+                : newExc.filter((v) => v !== val);
+              if (value) newInc = newInc.filter((v) => v !== val);
+            }
+            let newEnumConstraints: AnnotationEnumConstraint[];
+            if (newInc.length === 0 && newExc.length === 0) {
+              newEnumConstraints = curEnumConstraints.filter(
+                (c) => c.fieldId !== fieldId,
+              );
+            } else {
+              newEnumConstraints = [
+                ...curEnumConstraints.filter((c) => c.fieldId !== fieldId),
+                { fieldId, include: newInc, exclude: newExc },
+              ];
+            }
+            this.writeCurrentStateToQueryText({
+              enumConstraints: newEnumConstraints,
+            });
+            this.forceUpdateView();
+          },
+        });
+      }
+      groups.push({
+        key: prop.identifier,
+        label: prop.identifier,
+        description: prop.description,
+        optionCount: new Set(prop.enumValues).size,
+        columnControls: this.getFieldColumnControls(
+          prop.identifier,
+          prop.identifier !== "type" || hasStoredType,
+        ),
+        filtered:
+          constraint !== undefined &&
+          (constraint.include.length !== 0 || constraint.exclude.length !== 0),
+        hidden: availableCounts.size === 0,
+        open: this.layer.annotationListExpandedProperties.value.includes(
+          prop.identifier,
+        ),
+        onToggle: (open) => {
+          this.setPropertyExpanded(prop.identifier, open);
+        },
+        chips,
+      });
+    }
+    for (const prop of schema.boolProps) {
+      const constraint = lastQuery?.boolConstraints.find(
+        (c) => c.fieldId === prop.identifier,
+      );
+      let trueCount = 0;
+      for (let j = 0; j < indices.length; ++j) {
+        const v = items[indices[j]].values.get(prop.identifier);
+        if (v === true) ++trueCount;
+      }
+      const fieldId = prop.identifier;
+      const chips: IncludeExcludeChip[] = [
+        {
+          key: `${fieldId}`,
+          label: "true",
+          count: trueCount,
+          totalCount: result.count,
+          included: constraint?.value === true,
+          excluded: constraint?.value === false,
+          onToggle: (target, value) => {
+            const curBoolConstraints =
+              (
+                this.annotationQueryResult.value?.query as
+                  | AnnotationFilterQuery
+                  | undefined
+              )?.boolConstraints ?? [];
+            let newBoolConstraints: AnnotationBoolConstraint[];
+            if (value) {
+              const boolValue = target === "include";
+              newBoolConstraints = [
+                ...curBoolConstraints.filter((c) => c.fieldId !== fieldId),
+                { fieldId, value: boolValue },
+              ];
+            } else {
+              newBoolConstraints = curBoolConstraints.filter(
+                (c) => c.fieldId !== fieldId,
+              );
+            }
+            this.writeCurrentStateToQueryText({
+              boolConstraints: newBoolConstraints,
+            });
+            this.forceUpdateView();
+          },
+        },
+      ];
+      groups.push({
+        key: fieldId,
+        label: fieldId,
+        description: prop.description,
+        boolean: true,
+        columnControls: this.getFieldColumnControls(fieldId, true),
+        filtered: constraint?.value !== undefined,
+        hidden: !availablePropertyIds.has(fieldId),
+        chips,
+      });
+    }
+    const { categoricalSummaryContainer } = this;
+    removeChildren(categoricalSummaryContainer);
+    const numCategorical = schema.enumProps.length + schema.boolProps.length;
+    const details = renderCategoricalPropertiesSummary({
+      groups,
+      propertyCount: numCategorical,
+    });
+    if (details !== undefined) {
+      for (const property of Array.from(details.children)) {
+        const element = property as HTMLElement;
+        const container =
+          element.dataset.propertyId === "type"
+            ? this.typeSummaryContainer
+            : categoricalSummaryContainer;
+        container.appendChild(element);
+      }
+      categoricalSummaryContainer.style.display = "";
+    } else {
+      categoricalSummaryContainer.style.display = "none";
+    }
+    this.typeSummaryContainer.style.display =
+      this.typeSummaryContainer.childElementCount === 0 ? "none" : "";
+    if (
+      focusedColumnLabel !== null &&
+      document.activeElement === document.body
+    ) {
+      const selector = `.neuroglancer-property-summary-column[aria-label="${CSS.escape(focusedColumnLabel)}"]`;
+      (
+        this.typeSummaryContainer.querySelector<HTMLInputElement>(selector) ??
+        categoricalSummaryContainer.querySelector<HTMLInputElement>(selector)
+      )?.focus();
+    }
+    this.updateStatisticsVisibility();
+  }
+
   private updateView() {
     if (!this.visible) {
       return;
     }
     if (
-      this.curCoordinateSpaceGeneration !== this.prevCoordinateSpaceGeneration
+      this.curCoordinateSpaceGeneration !==
+        this.prevCoordinateSpaceGeneration ||
+      this.curColumnConfigGeneration !== this.prevColumnConfigGeneration
     ) {
       this.updated = false;
       const { columnWidths } = this;
       columnWidths.length = 0;
       const { headerRow } = this;
-      const symbolPlaceholder = document.createElement("div");
-      symbolPlaceholder.style.gridColumn = "symbol";
-
-      const deletePlaceholder = document.createElement("div");
-      deletePlaceholder.style.gridColumn = "delete";
 
       removeChildren(headerRow);
-      headerRow.appendChild(symbolPlaceholder);
+
+      const TYPE_FIELD = "type";
+      const showTypeColumn = this.layer.annotationListTypeColumnVisible.value;
+      if (showTypeColumn) {
+        const symbolHeader = document.createElement("div");
+        symbolHeader.classList.add("neuroglancer-annotation-type-header");
+        symbolHeader.style.gridColumn = "symbol";
+        symbolHeader.style.display = "flex";
+        symbolHeader.style.alignItems = "center";
+        symbolHeader.style.justifyContent = "center";
+        this.bindSortControl(symbolHeader, TYPE_FIELD);
+        headerRow.appendChild(symbolHeader);
+      }
       let i = 0;
-      let gridTemplate = "[symbol] 2ch";
+      let gridTemplate = showTypeColumn ? "[symbol] 2ch" : "";
+      const hiddenCoordinates = new Set(
+        this.layer.annotationListHiddenCoordinates.value,
+      );
       const addDimension = (
         coordinateSpace: CoordinateSpace,
         dimIndex: number,
       ) => {
+        const dimName = coordinateSpace.names[dimIndex];
         const dimWidget = document.createElement("div");
         dimWidget.classList.add("neuroglancer-annotations-view-dimension");
         const name = document.createElement("span");
         name.classList.add("neuroglancer-annotations-view-dimension-name");
-        name.textContent = coordinateSpace.names[dimIndex];
+        name.textContent = dimName;
         const scale = document.createElement("scale");
         scale.classList.add("neuroglancer-annotations-view-dimension-scale");
         scale.textContent = formatScaleWithUnitAsString(
@@ -947,54 +2077,195 @@ export class AnnotationLayerView extends AccordionTab {
         );
         dimWidget.appendChild(name);
         dimWidget.appendChild(scale);
+        this.bindSortControl(dimWidget, dimName);
         dimWidget.style.gridColumn = `dim ${i + 1}`;
         this.setColumnWidth(
           i,
-          scale.textContent.length + name.textContent.length + 3,
+          scale.textContent.length + name.textContent.length + 5,
         );
-        gridTemplate += ` [dim] var(--neuroglancer-column-${i}-width)`;
+        gridTemplate += ` [${i === 0 ? "content " : ""}dim] var(--neuroglancer-column-${i}-width)`;
         ++i;
         headerRow.appendChild(dimWidget);
       };
       const globalCoordinateSpace =
         this.layer.manager.root.coordinateSpace.value;
-      for (const globalDim of this.globalDimensionIndices) {
+      this.shownGlobalDimensionIndices = this.globalDimensionIndices.filter(
+        (index) =>
+          !hiddenCoordinates.has(
+            this.getCoordinateColumnId(
+              "global",
+              globalCoordinateSpace.names[index],
+            ),
+          ),
+      );
+      for (const globalDim of this.shownGlobalDimensionIndices) {
         addDimension(globalCoordinateSpace, globalDim);
       }
       const localCoordinateSpace = this.layer.localCoordinateSpace.value;
-      for (const localDim of this.localDimensionIndices) {
+      this.shownLocalDimensionIndices = this.localDimensionIndices.filter(
+        (index) =>
+          !hiddenCoordinates.has(
+            this.getCoordinateColumnId(
+              "local",
+              localCoordinateSpace.names[index],
+            ),
+          ),
+      );
+      for (const localDim of this.shownLocalDimensionIndices) {
         addDimension(localCoordinateSpace, localDim);
       }
-      headerRow.appendChild(deletePlaceholder);
-      gridTemplate += " [delete] 2ch";
+      this.numDimColumns = i;
+
+      // Property column headers for each toggled-on property (stored or derived).
+      const shownColumns: AnnotationListColumn[] = [];
+      for (const propId of this.shownPropertyIds) {
+        let spec: AnnotationPropertySpec | undefined;
+        for (const [state] of this.attachedAnnotationStates) {
+          const found = state.source.properties.value.find(
+            (p) => p.identifier === propId,
+          );
+          if (found !== undefined) {
+            spec = found;
+            break;
+          }
+        }
+        let column: AnnotationListColumn | undefined;
+        let label = propId;
+        let description: string | undefined;
+        if (spec !== undefined) {
+          if (spec.type === "rgb" || spec.type === "rgba") continue;
+          column = { identifier: propId, spec };
+          description = spec.description ?? undefined;
+        } else {
+          // Derived (computed) geometric property.
+          const derived = this.derivedAnalysis?.schemas.find(
+            (s) => s.identifier === propId,
+          );
+          if (derived === undefined) continue;
+          column = { identifier: propId, baseUnit: derived.baseUnit ?? "" };
+          label = `${propId} (${prettyUnit(derived.baseUnit ?? "")})`;
+          description = derived.description;
+        }
+        const propColIdx = shownColumns.length;
+        shownColumns.push(column);
+        const propHeader = this.createPropertyColumnHeader(
+          propId,
+          label,
+          description,
+        );
+        propHeader.style.gridColumn = `prop ${propColIdx + 1}`;
+        headerRow.appendChild(propHeader);
+        const colIdx = this.numDimColumns + propColIdx;
+        this.setColumnWidth(colIdx, label.length + 2);
+        gridTemplate += ` [${colIdx === 0 ? "content " : ""}prop] var(--neuroglancer-column-${colIdx}-width)`;
+      }
+      this.shownColumns = shownColumns;
+
+      if (this.numDimColumns + shownColumns.length === 0) {
+        gridTemplate += " [content] 0";
+      }
+      gridTemplate += " [delete] minmax(max-content, 2ch)";
       this.gridTemplate = gridTemplate;
       headerRow.style.gridTemplateColumns = gridTemplate;
       this.prevCoordinateSpaceGeneration = this.curCoordinateSpaceGeneration;
+      this.prevColumnConfigGeneration = this.curColumnConfigGeneration;
     }
     if (this.updated) {
       return;
     }
 
-    let isMutable = false;
+    const data = this.layer.getAnnotationListQueryData();
     const { listElements } = this;
     listElements.length = 0;
-    for (const [state, info] of this.attachedAnnotationStates) {
-      if (!state.source.readonly) isMutable = true;
-      if (state.chunkTransform.value.error !== undefined) continue;
-      const { source } = state;
-      const annotations = Array.from(source);
+    for (const [state, annotations] of data.annotationsByState) {
+      const info = this.attachedAnnotationStates.get(state)!;
       info.annotations = annotations;
       const { idToIndex } = info;
       idToIndex.clear();
       for (let i = 0, length = annotations.length; i < length; ++i) {
         idToIndex.set(annotations[i].id, i);
       }
-      for (const annotation of annotations) {
-        listElements.push({ state, annotation });
+    }
+    this.derivedAnalysis = data.derivedAnalysis;
+    this.updateDerivedWarning(data.derivedAnalysis.warning);
+    this.displayState.derivedProperties = data.derivedAnalysis;
+    this.annotationQuerySchema = data.schema;
+    this.annotationQueryItems = data.items;
+    this.coordFieldIds = data.coordFieldIds;
+    if (data.schemaKey !== this.annotationQuerySchemaKey) {
+      this.annotationQuerySchemaKey = data.schemaKey;
+      this.rebuildNumericalSummary(data.declaredPropertyIds);
+      // Derived schema set changed (relevance / units): refresh column headers
+      // on the next pass so shown derived columns get correct unit labels.
+      ++this.curColumnConfigGeneration;
+    }
+    this.syncNumericalBounds(data.observedBounds);
+    // Parse text query for filter/sort tokens.
+    const queryText = this.layer.annotationListQuery.value;
+    const parsed =
+      queryText.trim() === ""
+        ? undefined
+        : parseAnnotationQuery(this.annotationQuerySchema, queryText);
+    const invalid = parsed !== undefined && "errors" in parsed;
+    this.updateQueryErrors(invalid ? parsed.errors : undefined);
+    const parsedTextQuery = invalid ? undefined : parsed;
+    // Apply the list's sort and column preferences to the text query.
+    const sortBy =
+      parsedTextQuery?.sortBy ??
+      (this.sortState !== undefined
+        ? [
+            {
+              fieldId: this.sortState.propertyId,
+              order:
+                this.sortState.order === "asc"
+                  ? ("<" as const)
+                  : (">" as const),
+            },
+          ]
+        : [{ fieldId: "index", order: "<" as const }]);
+    const effectiveQuery: AnnotationFilterQuery = {
+      prefix: parsedTextQuery?.prefix,
+      regexp: parsedTextQuery?.regexp,
+      numericalConstraints: parsedTextQuery?.numericalConstraints ?? [],
+      enumConstraints: parsedTextQuery?.enumConstraints ?? [],
+      boolConstraints: parsedTextQuery?.boolConstraints ?? [],
+      sortBy,
+      includeColumns: [...this.shownPropertyIds],
+    };
+    const queryResult = executeAnnotationQuery(
+      this.annotationQueryItems,
+      effectiveQuery,
+      data.coordFieldIds,
+    );
+    this.annotationQueryResult.value = queryResult;
+    // Reorder listElements according to query result.
+    const { indices } = queryResult;
+    for (let i = 0; i < indices!.length; ++i) {
+      listElements.push(data.rows[indices![i]]);
+    }
+    const isQueryOrSortActive =
+      queryResult.count < queryResult.total ||
+      sortBy.some((s) => s.fieldId !== "index") ||
+      queryText.trim() !== "";
+    const flatIndicesByState = (this.flatIndicesByState = isQueryOrSortActive
+      ? new Map<AnnotationLayerState, Map<AnnotationId, number>>()
+      : undefined);
+    if (flatIndicesByState !== undefined) {
+      for (let k = 0; k < listElements.length; k++) {
+        const { state, annotation } = listElements[k];
+        let indices = flatIndicesByState.get(state);
+        if (indices === undefined) {
+          flatIndicesByState.set(state, (indices = new Map()));
+        }
+        indices.set(annotation.id, k);
       }
     }
     const oldLength = this.virtualListSource.length;
-    this.updateListLength();
+    if (queryResult.count < queryResult.total) {
+      this.virtualListSource.length = listElements.length;
+    } else {
+      this.updateListLength();
+    }
     this.virtualListSource.changed!.dispatch([
       {
         retainCount: 0,
@@ -1002,10 +2273,12 @@ export class AnnotationLayerView extends AccordionTab {
         insertCount: listElements.length,
       },
     ]);
-    this.mutableControls.style.display = isMutable ? "contents" : "none";
+    this.updateQueryStatistics(queryResult);
+    this.mutableControls.style.display = data.isMutable ? "contents" : "none";
     // The prev/next navigation only applies to editable (local) annotation
     // lists, so hide it for readonly sources such as precomputed annotations.
-    this.navRow.style.display = isMutable ? "" : "none";
+    this.navRow.style.display = data.isMutable ? "" : "none";
+    this.layer.annotationListOrder = this.listElements;
     this.resetOnUpdate();
   }
 
@@ -1019,91 +2292,36 @@ export class AnnotationLayerView extends AccordionTab {
   }
 
   private addAnnotationElement(
-    annotation: Annotation,
-    state: AnnotationLayerState,
+    _annotation: Annotation,
+    _state: AnnotationLayerState,
   ) {
     if (!this.visible) {
       this.updated = false;
       return;
     }
-    if (!this.updated) {
-      this.updateView();
-      return;
-    }
-    const info = this.attachedAnnotationStates.get(state);
-    if (info !== undefined) {
-      const index = info.annotations.length;
-      info.annotations.push(annotation);
-      info.idToIndex.set(annotation.id, index);
-      const spliceStart = info.listOffset + index;
-      this.listElements.splice(spliceStart, 0, { state, annotation });
-      this.updateListLength();
-      this.virtualListSource.changed!.dispatch([
-        { retainCount: spliceStart, deleteCount: 0, insertCount: 1 },
-      ]);
-    }
-    this.resetOnUpdate();
+    this.forceUpdateView();
   }
 
   private updateAnnotationElement(
-    annotation: Annotation,
-    state: AnnotationLayerState,
+    _annotation: Annotation,
+    _state: AnnotationLayerState,
   ) {
     if (!this.visible) {
       this.updated = false;
       return;
     }
-    if (!this.updated) {
-      this.updateView();
-      return;
-    }
-    const info = this.attachedAnnotationStates.get(state);
-    if (info !== undefined) {
-      const index = info.idToIndex.get(annotation.id);
-      if (index !== undefined) {
-        const updateStart = info.listOffset + index;
-        info.annotations[index] = annotation;
-        this.listElements[updateStart].annotation = annotation;
-        this.virtualListSource.changed!.dispatch([
-          { retainCount: updateStart, deleteCount: 1, insertCount: 1 },
-        ]);
-      }
-    }
-    this.resetOnUpdate();
+    this.forceUpdateView();
   }
 
   private deleteAnnotationElement(
-    annotationId: string,
-    state: AnnotationLayerState,
+    _annotationId: string,
+    _state: AnnotationLayerState,
   ) {
     if (!this.visible) {
       this.updated = false;
       return;
     }
-    if (!this.updated) {
-      this.updateView();
-      return;
-    }
-    const info = this.attachedAnnotationStates.get(state);
-    if (info !== undefined) {
-      const { idToIndex } = info;
-      const index = idToIndex.get(annotationId);
-      if (index !== undefined) {
-        const spliceStart = info.listOffset + index;
-        const { annotations } = info;
-        annotations.splice(index, 1);
-        idToIndex.delete(annotationId);
-        for (let i = index, length = annotations.length; i < length; ++i) {
-          idToIndex.set(annotations[i].id, i);
-        }
-        this.listElements.splice(spliceStart, 1);
-        this.updateListLength();
-        this.virtualListSource.changed!.dispatch([
-          { retainCount: spliceStart, deleteCount: 1, insertCount: 0 },
-        ]);
-      }
-    }
-    this.resetOnUpdate();
+    this.forceUpdateView();
   }
 
   private resetOnUpdate() {
@@ -1985,6 +3203,7 @@ const ANNOTATION_COLOR_JSON_KEY = "annotationColor";
 export const ANNOTATION_SECTION_JSON_KEY = "annotationsExpanded";
 export const RELATED_SEGMENT_SECTION_JSON_KEY = "relatedSegmentsExpanded";
 export const SPACING_SECTION_JSON_KEY = "spacingExpanded";
+export const FILTER_SECTION_JSON_KEY = "filterExpanded";
 export function UserLayerWithAnnotationsMixin<
   TBase extends { new (...args: any[]): UserLayer },
 >(Base: TBase) {
@@ -2002,6 +3221,11 @@ export function UserLayerWithAnnotationsMixin<
           displayName: "Related segments",
         },
         {
+          jsonKey: FILTER_SECTION_JSON_KEY,
+          displayName: "Filter",
+          defaultExpanded: true,
+        },
+        {
           jsonKey: ANNOTATION_SECTION_JSON_KEY,
           displayName: "Annotations",
           defaultExpanded: true,
@@ -2015,6 +3239,87 @@ export function UserLayerWithAnnotationsMixin<
     annotationProjectionRenderScaleTarget = trackableRenderScaleTarget(8);
     allowDependentAnnotationViewUpdate = new TrackableBoolean(true);
     static supportColorPickerInAnnotationTab = true;
+    // Set by AnnotationLayerView after each list rebuild; used by changeSelectedIndex
+    // to step through annotations in the sorted display order rather than source order.
+    annotationListOrder:
+      | ReadonlyArray<{ state: AnnotationLayerState; annotation: Annotation }>
+      | undefined = undefined;
+    // Persisted column-selector and sort state for the annotation list view.
+    // Written by AnnotationLayerView on every user interaction; serialized by
+    // AnnotationUserLayer.toJSON / restoreState.
+    annotationListShownColumns = new WatchableValue<string[]>([]);
+    annotationListHiddenCoordinates = new WatchableValue<string[]>([]);
+    annotationListTypeColumnVisible = new TrackableBoolean(true);
+    annotationListSortState = new WatchableValue<{
+      propertyId: string;
+      order: "asc" | "desc";
+    } | null>(null);
+    annotationListQuery = new WatchableValue<string>("");
+    annotationListExpandedProperties = new WatchableValue<string[]>([]);
+    annotationListHideDerivedProperties = new TrackableBoolean(false);
+    annotationListShowUnavailableOptions = new TrackableBoolean(false);
+
+    private annotationListQueryData:
+      | ReturnType<typeof getAnnotationQueryData>
+      | undefined;
+
+    getAnnotationListQueryData() {
+      return (this.annotationListQueryData ??= getAnnotationQueryData(this));
+    }
+
+    private updateAnnotationViewportFilter() {
+      let matchesByState:
+        | Map<AnnotationLayerState, Set<AnnotationId>>
+        | undefined;
+      const queryText = this.annotationListQuery.value;
+      if (
+        queryText.trim() !== "" &&
+        this.annotationStates.states.some(
+          (state) => state.source instanceof AnnotationSource,
+        )
+      ) {
+        const data = this.getAnnotationListQueryData();
+        const query = parseAnnotationQuery(data.schema, queryText);
+        if (!("errors" in query)) {
+          const result = executeAnnotationQuery(
+            data.items,
+            { ...query, sortBy: [] },
+            data.coordFieldIds,
+          );
+          if (result.count < result.total) {
+            matchesByState = new Map();
+            const indices = result.indices!;
+            for (let i = 0; i < indices.length; ++i) {
+              const { state, annotation } = data.rows[indices[i]];
+              let matches = matchesByState.get(state);
+              if (matches === undefined) {
+                matchesByState.set(state, (matches = new Set()));
+              }
+              matches.add(annotation.id);
+            }
+          }
+        }
+      }
+      const noMatches = new Set<AnnotationId>();
+      for (const state of this.annotationStates.states) {
+        if (!(state.source instanceof AnnotationSource)) continue;
+        const { filteredAnnotationIds } = state;
+        const ids =
+          matchesByState === undefined
+            ? null
+            : (matchesByState.get(state) ?? noMatches);
+        const previous = filteredAnnotationIds.value;
+        if (
+          previous !== ids &&
+          (previous === null ||
+            ids === null ||
+            previous.size !== ids.size ||
+            [...ids].some((id) => !previous.has(id)))
+        ) {
+          filteredAnnotationIds.value = ids;
+        }
+      }
+    }
 
     constructor(...args: any[]) {
       super(...args);
@@ -2026,6 +3331,66 @@ export function UserLayerWithAnnotationsMixin<
       );
       this.annotationDisplayState.shaderControls.changed.add(
         this.specificationChanged.dispatch,
+      );
+      this.annotationListShownColumns.changed.add(
+        this.specificationChanged.dispatch,
+      );
+      this.annotationListHiddenCoordinates.changed.add(
+        this.specificationChanged.dispatch,
+      );
+      this.annotationListTypeColumnVisible.changed.add(
+        this.specificationChanged.dispatch,
+      );
+      this.annotationListSortState.changed.add(
+        this.specificationChanged.dispatch,
+      );
+      this.annotationListQuery.changed.add(this.specificationChanged.dispatch);
+      this.annotationListExpandedProperties.changed.add(
+        this.specificationChanged.dispatch,
+      );
+      this.annotationListHideDerivedProperties.changed.add(
+        this.specificationChanged.dispatch,
+      );
+      this.annotationListShowUnavailableOptions.changed.add(
+        this.specificationChanged.dispatch,
+      );
+      const updateViewportFilter = this.registerCancellable(
+        animationFrameDebounce(() => this.updateAnnotationViewportFilter()),
+      );
+      const invalidateQueryData = () => {
+        this.annotationListQueryData = undefined;
+        if (this.annotationListQuery.value !== "") updateViewportFilter();
+      };
+      this.registerDisposer(
+        this.annotationListQuery.changed.add(updateViewportFilter),
+      );
+      this.registerDisposer(
+        this.localCoordinateSpace.changed.add(invalidateQueryData),
+      );
+      this.registerDisposer(
+        this.manager.root.coordinateSpace.changed.add(invalidateQueryData),
+      );
+      let sourceListeners = new RefCounted();
+      this.registerDisposer(() => sourceListeners.dispose());
+      this.registerDisposer(
+        this.annotationStates.changed.add(() => {
+          sourceListeners.dispose();
+          sourceListeners = new RefCounted();
+          for (const state of this.annotationStates.states) {
+            const { source } = state;
+            if (!(source instanceof AnnotationSource)) continue;
+            sourceListeners.registerDisposer(
+              state.chunkTransform.changed.add(invalidateQueryData),
+            );
+            sourceListeners.registerDisposer(
+              source.properties.changed.add(invalidateQueryData),
+            );
+            sourceListeners.registerDisposer(
+              source.changed.add(invalidateQueryData),
+            );
+          }
+          invalidateQueryData();
+        }),
       );
       this.tabs.add("annotations", {
         label: "Annotations",
@@ -2117,9 +3482,11 @@ export function UserLayerWithAnnotationsMixin<
       const context = this.getSelectedAnnotationContext();
       if (context === undefined) return;
       const { annotationLayerState, annotationId } = context;
-      const entries = this.annotationStates.states.flatMap((state) =>
-        Array.from(state.source, (annotation) => ({ annotation, state })),
-      );
+      const entries =
+        this.annotationListOrder ??
+        this.annotationStates.states.flatMap((state) =>
+          Array.from(state.source, (annotation) => ({ annotation, state })),
+        );
       const selectedIndex = entries.findIndex(
         (entry) =>
           entry.state === annotationLayerState &&
@@ -2572,7 +3939,7 @@ export function UserLayerWithAnnotationsMixin<
                         }
                         select.value = String(value);
                         select.addEventListener("change", () => {
-                          changeFunction(select.value);
+                          changeFunction(Number(select.value));
                         });
                         valueElement = select;
                       } else {
@@ -2604,6 +3971,43 @@ export function UserLayerWithAnnotationsMixin<
                   }
                   label.appendChild(valueElementWrapper);
                   parent.appendChild(label);
+                }
+
+                // Derived (computed) geometric properties: show only those that
+                // apply to this annotation (finite value); skip NaN/non-applicable.
+                const derivedAnalysis =
+                  annotationLayer.displayState.derivedProperties;
+                if (
+                  derivedAnalysis !== undefined &&
+                  derivedAnalysis.schemas.length > 0 &&
+                  chunkTransform.error === undefined
+                ) {
+                  const derivedValues = derivedAnalysis.computeForAnnotation(
+                    annotation,
+                    chunkTransform,
+                  );
+                  for (const schema of derivedAnalysis.schemas) {
+                    const value = derivedValues.get(schema.identifier);
+                    if (value === undefined || !Number.isFinite(value))
+                      continue;
+                    const baseUnit = schema.baseUnit ?? "";
+                    const row = document.createElement("div");
+                    row.classList.add("neuroglancer-annotation-property");
+                    const nameEl = document.createElement("span");
+                    nameEl.classList.add(
+                      "neuroglancer-annotation-property-label",
+                    );
+                    nameEl.textContent = `${schema.identifier} (${prettyUnit(baseUnit)})`;
+                    if (schema.description) nameEl.title = schema.description;
+                    row.appendChild(nameEl);
+                    const valueEl = document.createElement("span");
+                    valueEl.classList.add(
+                      "neuroglancer-annotation-property-value",
+                    );
+                    valueEl.textContent = formatDerivedValue(value, baseUnit);
+                    row.appendChild(valueEl);
+                    parent.appendChild(row);
+                  }
                 }
 
                 const { relatedSegments } = annotation;
@@ -2844,6 +4248,58 @@ type UserLayerWithAnnotationsClass = ReturnType<
 export type UserLayerWithAnnotations =
   InstanceType<UserLayerWithAnnotationsClass>;
 
+// Compact per-cell formatter for the annotation list: enum → label only,
+// bool → +/–, float → 4 sig-figs, int → string.  Color properties excluded.
+function formatPropertyForList(
+  spec: AnnotationPropertySpec,
+  value: number,
+): string {
+  if (spec.type === "bool") return value ? "+" : "–";
+  if (spec.type === "rgb" || spec.type === "rgba") return "";
+  if (Number.isNaN(value)) return "NA";
+  const numSpec = spec as AnnotationNumericPropertySpec;
+  if (numSpec.enumValues !== undefined) {
+    const idx = numSpec.enumValues.indexOf(value);
+    if (idx !== -1) return numSpec.enumLabels![idx];
+  }
+  if (spec.type === "float32") return value.toPrecision(4);
+  return String(value);
+}
+
+/**
+ * Format a derived (computed) property value in SI base units.  Linear units
+ * (m, s) get an SI prefix; compound units (m^2, m^3) are shown in base units
+ * with the pretty unit appended.  NaN (not applicable) renders as "NA".
+ */
+function formatDerivedValue(
+  value: number | undefined,
+  baseUnit: string,
+): string {
+  if (value === undefined || Number.isNaN(value)) return "NA";
+  if (baseUnit === "m" || baseUnit === "s") {
+    if (value === 0) return `0 ${baseUnit}`;
+    // SI prefix selection uses log10, which is NaN for negative values; pick the
+    // prefix from the magnitude and re-apply the sign (delta_{dim} is signed).
+    const sign = value < 0 ? "-" : "";
+    return (
+      sign +
+      formatScaleWithUnitAsString(Math.abs(value), baseUnit, { precision: 4 })
+    );
+  }
+  return `${value.toPrecision(4)} ${prettyUnit(baseUnit)}`;
+}
+
+/** A column shown in the annotation list: a stored property or a derived metric. */
+export interface AnnotationListColumn {
+  identifier: string;
+  /** Stored property spec (value read from annotation.properties). */
+  spec?: AnnotationPropertySpec;
+  /** SI base unit for a derived column (value read from derivedValues). */
+  baseUnit?: string;
+  /** Derived value for this annotation, in SI base units (NaN/undefined → NA). */
+  derivedValue?: number;
+}
+
 export function makeAnnotationListElement(
   layer: UserLayerWithAnnotations,
   annotation: Annotation,
@@ -2851,6 +4307,11 @@ export function makeAnnotationListElement(
   gridTemplate: string,
   globalDimensionIndices: number[],
   localDimensionIndices: number[],
+  propertyColumns?: {
+    columns: readonly AnnotationListColumn[];
+    dimColumnCount: number;
+  },
+  showTypeColumn = true,
 ): [HTMLDivElement, number[]] {
   const chunkTransform = state.chunkTransform.value as ChunkTransformParameters;
   const element = document.createElement("div");
@@ -2858,15 +4319,19 @@ export function makeAnnotationListElement(
   element.dataset.color = state.displayState.color.toString();
   element.dataset.annotationId = annotation.id;
   element.style.gridTemplateColumns = gridTemplate;
-  const icon = document.createElement("div");
-  icon.className = "neuroglancer-annotation-icon";
-  icon.textContent = annotationTypeHandlers[annotation.type].icon;
-  element.appendChild(icon);
+  let icon: HTMLDivElement | undefined;
+  if (showTypeColumn) {
+    icon = document.createElement("div");
+    icon.className = "neuroglancer-annotation-icon";
+    icon.textContent = annotationTypeHandlers[annotation.type].icon;
+    element.appendChild(icon);
+  }
 
   let deleteButton: HTMLElement | undefined;
 
   const maybeAddDeleteButton = () => {
-    if (state.source.readonly) return;
+    if (!(state.source instanceof AnnotationSource) || state.source.readonly)
+      return;
     if (deleteButton !== undefined) return;
     deleteButton = makeDeleteButton({
       title: "Delete annotation",
@@ -2928,14 +4393,51 @@ export function makeAnnotationListElement(
       maybeAddDeleteButton();
     },
   );
+  if (propertyColumns !== undefined && propertyColumns.columns.length > 0) {
+    const { columns, dimColumnCount } = propertyColumns;
+    const sourceProps = state.source.properties.value;
+    for (let j = 0; j < columns.length; j++) {
+      const column = columns[j];
+      const propCell = document.createElement("div");
+      propCell.classList.add("neuroglancer-annotation-list-property-value");
+      propCell.style.gridColumn = `prop ${j + 1}`;
+      propCell.style.gridRow = "1";
+      let text: string | undefined;
+      if (column.baseUnit !== undefined) {
+        // Derived (computed) property: value provided on the column descriptor.
+        text = formatDerivedValue(column.derivedValue, column.baseUnit);
+      } else if (column.spec !== undefined) {
+        const propIdx = sourceProps.findIndex(
+          (p) => p.identifier === column.identifier,
+        );
+        if (propIdx >= 0 && propIdx < annotation.properties.length) {
+          text = formatPropertyForList(
+            column.spec,
+            annotation.properties[propIdx] as number,
+          );
+        }
+      }
+      if (text !== undefined) {
+        propCell.textContent = text;
+        columnWidths[dimColumnCount + j] = Math.max(
+          columnWidths[dimColumnCount + j] || 0,
+          text.length,
+        );
+      }
+      element.appendChild(propCell);
+    }
+  }
   if (annotation.description) {
     ++numRows;
     const description = document.createElement("div");
     description.classList.add("neuroglancer-annotation-description");
+    description.style.gridColumn = "content / -1";
     description.textContent = annotation.description;
     element.appendChild(description);
   }
-  icon.style.gridRow = `span ${numRows}`;
+  if (icon !== undefined) {
+    icon.style.gridRow = `span ${numRows}`;
+  }
   if (deleteButton !== undefined) {
     deleteButton.style.gridRow = `span ${numRows}`;
   }
