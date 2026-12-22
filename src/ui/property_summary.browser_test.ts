@@ -482,11 +482,9 @@ test("the viewport applies a restored annotation query without opening the tab",
     await expect.poll(() => layer.annotationStates.states.length).toBe(1);
     const [state] = layer.annotationStates.states;
     const { filteredAnnotationIds } = state;
-    const { filterMatchFraction } = layer.annotationDisplayState;
     await expect
       .poll(() => filteredAnnotationIds.value)
       .toEqual(new Set(["high", "highest"]));
-    expect(filterMatchFraction.value).toBe(2 / 3);
 
     const source = layer.localAnnotations!;
     const reference = source.getReference("high");
@@ -495,14 +493,12 @@ test("the viewport applies a restored annotation query without opening the tab",
       await expect
         .poll(() => filteredAnnotationIds.value)
         .toEqual(new Set(["highest"]));
-      expect(filterMatchFraction.value).toBe(1 / 3);
     } finally {
       reference.dispose();
     }
 
     layer.annotationListQuery.value = "/[/";
     await expect.poll(() => filteredAnnotationIds.value).toBeNull();
-    expect(filterMatchFraction.value).toBe(1);
   } finally {
     managedLayer.dispose();
     viewer.dispose();
@@ -609,7 +605,7 @@ test("viewport filtering keeps duplicate annotation IDs scoped to their source",
   }
 });
 
-test("annotation state keeps column preferences but drops the legacy description toggle", () => {
+test("annotation state keeps column preferences but drops removed options", () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   const visibility = {
     annotationListColumns: ["score"],
@@ -620,11 +616,13 @@ test("annotation state keeps column preferences but drops the legacy description
     type: "annotation",
     ...visibility,
     annotationListDescriptionsVisible: false,
+    listLoadedAnnotations: true,
   });
   try {
     const saved = layer.layer!.toJSON();
     expect(saved).toMatchObject(visibility);
     expect(saved).not.toHaveProperty("annotationListDescriptionsVisible");
+    expect(saved).not.toHaveProperty("listLoadedAnnotations");
   } finally {
     layer.dispose();
     viewer.dispose();

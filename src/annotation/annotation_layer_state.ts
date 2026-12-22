@@ -183,7 +183,6 @@ export class AnnotationDisplayState extends RefCounted {
     this.ignoreNullSegmentFilter,
   );
   hoverState = new AnnotationHoverState(undefined);
-  filterMatchFraction = new WatchableValue(1);
   // Latest derived (computed) geometric property analysis, published by the
   // annotation list view so the selection-details panel can show the same
   // length/volume/duration metrics.

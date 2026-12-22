@@ -40,8 +40,7 @@ export const ANNOTATION_REFERENCE_DELETE_RPC_ID = "annotation.reference.delete";
 export const ANNOTATION_COMMIT_UPDATE_RPC_ID = "annotation.commit";
 export const ANNOTATION_COMMIT_UPDATE_RESULT_RPC_ID = "annotation.commit";
 
-export interface AnnotationGeometryChunkSpecification
-  extends SliceViewChunkSpecification {
+export interface AnnotationGeometryChunkSpecification extends SliceViewChunkSpecification {
   /**
    * Must equal the `chunkToMultiscaleTransform` in the `SliceViewSingleResolutionSource`.
    */
@@ -62,19 +61,6 @@ export const ANNOTATION_PERSPECTIVE_RENDER_LAYER_UPDATE_SOURCES_RPC_ID =
 export const ANNOTATION_RENDER_LAYER_RPC_ID = "annotation/RenderLayer";
 export const ANNOTATION_RENDER_LAYER_UPDATE_SEGMENTATION_RPC_ID =
   "annotation/RenderLayer.updateSegmentation";
-
-export const MAX_ANNOTATION_FILTER_OVERSAMPLING = 32;
-
-export function getAnnotationFilterAdjustedRenderScaleTarget(
-  renderScaleTarget: number,
-  filterMatchFraction: number,
-) {
-  const clampedMatchFraction = Math.max(
-    1 / MAX_ANNOTATION_FILTER_OVERSAMPLING,
-    Math.min(1, filterMatchFraction),
-  );
-  return renderScaleTarget * Math.sqrt(clampedMatchFraction);
-}
 
 const tempMat3 = mat3.create();
 

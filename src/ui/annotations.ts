@@ -328,7 +328,6 @@ type AnnotationQueryLayer = Pick<
   "manager" | "localCoordinateSpace"
 > & {
   annotationStates: MergedAnnotationStates;
-  listLoadedAnnotations: TrackableBoolean;
 };
 
 function getAnnotationDimensions(layer: AnnotationQueryLayer) {
@@ -352,7 +351,11 @@ function getAnnotationDimensions(layer: AnnotationQueryLayer) {
       if (
         layer.annotationStates.states.some((state) => {
           const transform = state.transform.value;
-          return transform.error === undefined && transform[key][dim] !== -1;
+          return (
+            state.source instanceof AnnotationSource &&
+            transform.error === undefined &&
+            transform[key][dim] !== -1
+          );
         })
       ) {
         indices.push(dim);
@@ -389,10 +392,10 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
     annotation: Annotation;
     chunkTransform: ChunkTransformParameters;
   }[] = [];
-  const loadedCounts = { shown: 0, total: 0, totalIsLowerBound: false };
   let isMutable = false;
   for (const state of layer.annotationStates.states) {
     const { source } = state;
+    if (!(source instanceof AnnotationSource)) continue;
     for (const prop of source.properties.value) {
       if (
         prop.type !== "rgb" &&
@@ -404,22 +407,8 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
     }
     const chunkTransform = state.chunkTransform.value;
     if (chunkTransform.error !== undefined) continue;
-    let annotations: Annotation[];
-    if (source instanceof AnnotationSource) {
-      annotations = Array.from(source);
-      isMutable ||= !source.readonly;
-    } else if (
-      source instanceof MultiscaleAnnotationSource &&
-      layer.listLoadedAnnotations.value
-    ) {
-      const loaded = source.getLoadedAnnotations(Infinity);
-      annotations = loaded.annotations;
-      loadedCounts.shown += annotations.length;
-      loadedCounts.total += loaded.totalLoaded;
-      loadedCounts.totalIsLowerBound ||= loaded.totalLoadedIsLowerBound;
-    } else {
-      annotations = [];
-    }
+    const annotations = Array.from(source);
+    isMutable ||= !source.readonly;
     annotationsByState.set(state, annotations);
     for (const annotation of annotations) {
       rows.push({ state, annotation, chunkTransform });
@@ -550,7 +539,6 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
     coordFieldIds,
     declaredPropertyIds: new Set(specs.keys()),
     derivedAnalysis,
-    loadedCounts,
     isMutable,
   };
 }
@@ -610,48 +598,32 @@ export class AnnotationLayerView extends AccordionTab {
       }
     }
     for (const state of states) {
+      const { source } = state;
+      if (!(source instanceof AnnotationSource)) continue;
       const info = attachedAnnotationStates.get(state);
       if (info !== undefined) {
         newAttachedAnnotationStates.set(state, info);
         continue;
       }
-      const source = state.source;
       const refCounted = new RefCounted();
-      if (source instanceof AnnotationSource) {
-        refCounted.registerDisposer(
-          source.childAdded.add((annotation) =>
-            this.addAnnotationElement(annotation, state),
-          ),
-        );
-        refCounted.registerDisposer(
-          source.childUpdated.add((annotation) =>
-            this.updateAnnotationElement(annotation, state),
-          ),
-        );
-        refCounted.registerDisposer(
-          source.childDeleted.add((annotationId) =>
-            this.deleteAnnotationElement(annotationId, state),
-          ),
-        );
-        refCounted.registerDisposer(
-          source.childrenReordered.add(this.forceUpdateView),
-        );
-      } else if (source instanceof MultiscaleAnnotationSource) {
-        // Non-local source: the list can show the currently-loaded (rendered)
-        // annotations when the user opts in.  Rebuild (debounced) as the set of
-        // loaded chunks changes, but only while the toggle is on and visible.
-        const debouncedRefresh = animationFrameDebounce(() => {
-          if (this.visible && this.layer.listLoadedAnnotations.value) {
-            this.forceUpdateView();
-          }
-        });
-        refCounted.registerDisposer(
-          source.chunkManager.chunkQueueManager.visibleChunksChanged.add(
-            debouncedRefresh,
-          ),
-        );
-        refCounted.registerDisposer(debouncedRefresh.cancel);
-      }
+      refCounted.registerDisposer(
+        source.childAdded.add((annotation) =>
+          this.addAnnotationElement(annotation, state),
+        ),
+      );
+      refCounted.registerDisposer(
+        source.childUpdated.add((annotation) =>
+          this.updateAnnotationElement(annotation, state),
+        ),
+      );
+      refCounted.registerDisposer(
+        source.childDeleted.add((annotationId) =>
+          this.deleteAnnotationElement(annotationId, state),
+        ),
+      );
+      refCounted.registerDisposer(
+        source.childrenReordered.add(this.forceUpdateView),
+      );
       refCounted.registerDisposer(
         state.transform.changed.add(this.forceUpdateView),
       );
@@ -670,7 +642,6 @@ export class AnnotationLayerView extends AccordionTab {
     }
     this.attachedAnnotationStates = newAttachedAnnotationStates;
     attachedAnnotationStates.clear();
-    this.updateListLoadedAnnotationsToggleVisibility();
     this.updateCoordinateSpace();
     this.forceUpdateView();
   }
@@ -717,8 +688,6 @@ export class AnnotationLayerView extends AccordionTab {
   private numericalSummaryContainer = document.createElement("div");
   private derivedSummaryContainer = document.createElement("div");
   private derivedWarningElement = document.createElement("div");
-  private loadedNoticeElement = document.createElement("div");
-  private listLoadedAnnotationsLabel = document.createElement("label");
   private numericalPropertiesSummary: NumericalPropertiesSummary | undefined;
   private numericalDataSource: NumericalSummaryDataSource | undefined;
   private numericalBoundsInitialized = false;
@@ -729,15 +698,6 @@ export class AnnotationLayerView extends AccordionTab {
       id,
       open,
     );
-  }
-
-  private updateListLoadedAnnotationsToggleVisibility() {
-    const hasNonLocalSource = this.annotationStates.states.some(
-      (state) => !(state.source instanceof AnnotationSource),
-    );
-    this.listLoadedAnnotationsLabel.style.display = hasNonLocalSource
-      ? ""
-      : "none";
   }
 
   private updateListOverflow = () => {
@@ -902,18 +862,6 @@ export class AnnotationLayerView extends AccordionTab {
     listToolbar.append(navRow);
     toolbox.appendChild(listToolbar);
     this.appendChild(toolbox, ANNOTATION_SECTION_JSON_KEY);
-    {
-      const checkbox = this.registerDisposer(
-        new TrackableBooleanCheckbox(this.layer.listLoadedAnnotations),
-      );
-      const label = this.listLoadedAnnotationsLabel;
-      label.appendChild(document.createTextNode("List rendered annotations"));
-      label.title =
-        "Shows currently-rendered annotations from non-local sources by decoding loaded chunk data.";
-      label.appendChild(checkbox.element);
-      label.style.display = "none";
-      this.appendChild(label, ANNOTATION_SECTION_JSON_KEY);
-    }
     const {
       input: queryInput,
       container,
@@ -956,10 +904,6 @@ export class AnnotationLayerView extends AccordionTab {
     );
     this.derivedWarningElement.textContent = "⚠ measurements unavailable";
     this.derivedWarningElement.style.display = "none";
-    this.loadedNoticeElement.classList.add(
-      "neuroglancer-annotation-loaded-notice",
-    );
-    this.loadedNoticeElement.style.display = "none";
     const propertiesHeader = document.createElement("div");
     propertiesHeader.classList.add("neuroglancer-annotation-properties-header");
     propertiesHeader.textContent = "Properties";
@@ -1008,7 +952,6 @@ export class AnnotationLayerView extends AccordionTab {
       this.categoricalSummaryContainer,
       this.derivedSummaryContainer,
       this.derivedWarningElement,
-      this.loadedNoticeElement,
     );
     const filterResults = document.createElement("div");
     filterResults.classList.add("neuroglancer-property-list-filter-results");
@@ -1122,12 +1065,8 @@ export class AnnotationLayerView extends AccordionTab {
       this.sortState = persistedSort;
     }
     this.queryInput.value = this.layer.annotationListQuery.value;
-    this.registerDisposer(
-      this.layer.listLoadedAnnotations.changed.add(this.forceUpdateView),
-    );
     this.updateCoordinateSpace();
     this.updateAttachedAnnotationLayerStates();
-    this.updateListLoadedAnnotationsToggleVisibility();
     this.updateSelectionView();
     this.setupListReorder();
     this.registerDisposer(() => {
@@ -1719,7 +1658,6 @@ export class AnnotationLayerView extends AccordionTab {
       this.numericalSummaryContainer,
       this.derivedSummaryContainer,
       this.derivedWarningElement,
-      this.loadedNoticeElement,
     ].some((element) => element.style.display !== "none");
     this.queryStatistics.setVisible(visible);
   }
@@ -2327,19 +2265,6 @@ export class AnnotationLayerView extends AccordionTab {
         insertCount: listElements.length,
       },
     ]);
-    {
-      const { shown, total, totalIsLowerBound } = data.loadedCounts;
-      const showNotice =
-        this.layer.listLoadedAnnotations.value &&
-        (total > shown || (totalIsLowerBound && total > 0));
-      if (showNotice) {
-        const totalText = totalIsLowerBound ? `>=${total}` : `${total}`;
-        this.loadedNoticeElement.textContent = `Showing first ${shown} of ${totalText} loaded annotations - narrow the view or filter to see specific ones.`;
-        this.loadedNoticeElement.style.display = "";
-      } else {
-        this.loadedNoticeElement.style.display = "none";
-      }
-    }
     this.updateQueryStatistics(queryResult);
     this.mutableControls.style.display = data.isMutable ? "contents" : "none";
     // The prev/next navigation only applies to editable (local) annotation
@@ -3325,10 +3250,6 @@ export function UserLayerWithAnnotationsMixin<
     annotationListExpandedProperties = new WatchableValue<string[]>([]);
     annotationListHideDerivedProperties = new TrackableBoolean(false);
     annotationListShowUnavailableOptions = new TrackableBoolean(false);
-    // When enabled, the annotation list also shows the currently-rendered
-    // annotations decoded from non-local (e.g. precomputed) sources.  Off by
-    // default so rendering performance is unaffected unless the user opts in.
-    listLoadedAnnotations = new TrackableBoolean(false);
 
     private annotationListQueryData:
       | ReturnType<typeof getAnnotationQueryData>
@@ -3342,11 +3263,12 @@ export function UserLayerWithAnnotationsMixin<
       let matchesByState:
         | Map<AnnotationLayerState, Set<AnnotationId>>
         | undefined;
-      let fraction = 1;
       const queryText = this.annotationListQuery.value;
       if (
         queryText.trim() !== "" &&
-        this.annotationStates.states.length !== 0
+        this.annotationStates.states.some(
+          (state) => state.source instanceof AnnotationSource,
+        )
       ) {
         const data = this.getAnnotationListQueryData();
         const query = parseAnnotationQuery(data.schema, queryText);
@@ -3367,12 +3289,12 @@ export function UserLayerWithAnnotationsMixin<
               }
               matches.add(annotation.id);
             }
-            fraction = result.count / result.total;
           }
         }
       }
       const noMatches = new Set<AnnotationId>();
       for (const state of this.annotationStates.states) {
+        if (!(state.source instanceof AnnotationSource)) continue;
         const { filteredAnnotationIds } = state;
         const ids =
           matchesByState === undefined
@@ -3389,7 +3311,6 @@ export function UserLayerWithAnnotationsMixin<
           filteredAnnotationIds.value = ids;
         }
       }
-      this.annotationDisplayState.filterMatchFraction.value = fraction;
     }
 
     constructor(...args: any[]) {
@@ -3425,9 +3346,6 @@ export function UserLayerWithAnnotationsMixin<
       this.annotationListShowUnavailableOptions.changed.add(
         this.specificationChanged.dispatch,
       );
-      this.listLoadedAnnotations.changed.add(
-        this.specificationChanged.dispatch,
-      );
       const updateViewportFilter = this.registerCancellable(
         animationFrameDebounce(() => this.updateAnnotationViewportFilter()),
       );
@@ -3437,9 +3355,6 @@ export function UserLayerWithAnnotationsMixin<
       };
       this.registerDisposer(
         this.annotationListQuery.changed.add(updateViewportFilter),
-      );
-      this.registerDisposer(
-        this.listLoadedAnnotations.changed.add(invalidateQueryData),
       );
       this.registerDisposer(
         this.localCoordinateSpace.changed.add(invalidateQueryData),
@@ -3455,25 +3370,16 @@ export function UserLayerWithAnnotationsMixin<
           sourceListeners = new RefCounted();
           for (const state of this.annotationStates.states) {
             const { source } = state;
+            if (!(source instanceof AnnotationSource)) continue;
             sourceListeners.registerDisposer(
               state.chunkTransform.changed.add(invalidateQueryData),
             );
             sourceListeners.registerDisposer(
               source.properties.changed.add(invalidateQueryData),
             );
-            if (source instanceof AnnotationSource) {
-              sourceListeners.registerDisposer(
-                source.changed.add(invalidateQueryData),
-              );
-            } else if (source instanceof MultiscaleAnnotationSource) {
-              sourceListeners.registerDisposer(
-                source.chunkManager.chunkQueueManager.visibleChunksChanged.add(
-                  () => {
-                    if (this.listLoadedAnnotations.value) invalidateQueryData();
-                  },
-                ),
-              );
-            }
+            sourceListeners.registerDisposer(
+              source.changed.add(invalidateQueryData),
+            );
           }
           invalidateQueryData();
         }),
