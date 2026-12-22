@@ -667,7 +667,9 @@ export class AnnotationLayerView extends AccordionTab {
   private prevColumnConfigGeneration = -1;
   private numDimColumns = 0;
   private shownColumns: readonly AnnotationListColumn[] = [];
-  private idToFlatIndex = new Map<string, number>();
+  private flatIndicesByState:
+    | Map<AnnotationLayerState, Map<AnnotationId, number>>
+    | undefined;
   private queryInput!: HTMLInputElement;
   private updateQueryErrors: ReturnType<
     typeof createPropertyListQueryField
@@ -1235,8 +1237,8 @@ export class AnnotationLayerView extends AccordionTab {
     id: AnnotationId,
     scrollIntoView = false,
   ): HTMLElement | undefined {
-    if (this.idToFlatIndex.size > 0) {
-      const listIndex = this.idToFlatIndex.get(id);
+    if (this.flatIndicesByState !== undefined) {
+      const listIndex = this.flatIndicesByState.get(state)?.get(id);
       if (listIndex === undefined) return undefined;
       if (scrollIntoView) this.virtualList.scrollItemIntoView(listIndex);
       return this.virtualList.getItemElement(listIndex);
@@ -2241,15 +2243,21 @@ export class AnnotationLayerView extends AccordionTab {
     for (let i = 0; i < indices!.length; ++i) {
       listElements.push(data.rows[indices![i]]);
     }
-    // Build idToFlatIndex only when sorting or filtering is active.
-    this.idToFlatIndex.clear();
     const isQueryOrSortActive =
       queryResult.count < queryResult.total ||
       sortBy.some((s) => s.fieldId !== "index") ||
       queryText.trim() !== "";
-    if (isQueryOrSortActive) {
+    const flatIndicesByState = (this.flatIndicesByState = isQueryOrSortActive
+      ? new Map<AnnotationLayerState, Map<AnnotationId, number>>()
+      : undefined);
+    if (flatIndicesByState !== undefined) {
       for (let k = 0; k < listElements.length; k++) {
-        this.idToFlatIndex.set(listElements[k].annotation.id, k);
+        const { state, annotation } = listElements[k];
+        let indices = flatIndicesByState.get(state);
+        if (indices === undefined) {
+          flatIndicesByState.set(state, (indices = new Map()));
+        }
+        indices.set(annotation.id, k);
       }
     }
     const oldLength = this.virtualListSource.length;

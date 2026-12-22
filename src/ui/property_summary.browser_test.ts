@@ -535,7 +535,7 @@ test("coordinate filters match geometry outside the range of annotation midpoint
   }
 });
 
-test("viewport filtering keeps duplicate annotation IDs scoped to their source", async () => {
+test("annotation list highlighting and viewport filtering scope IDs to their source", async () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   viewer.coordinateSpace.restoreState({
     x: [1, "m"],
@@ -585,16 +585,49 @@ test("viewport filtering keeps duplicate annotation IDs scoped to their source",
       renderer.updateBuffer();
       return renderer.serializedAnnotations!.typeToIds[AnnotationType.POINT];
     };
+    const tab = new AnnotationTab(layer);
+    tab.element.style.height = "500px";
+    document.body.append(tab.element);
+    const hoveredRow = () =>
+      tab.element.querySelector(".neuroglancer-annotation-hover")?.textContent;
+    const hover = (state: AnnotationLayerState) => {
+      layer.annotationDisplayState.hoverState.value = {
+        id: "shared",
+        annotationLayerState: state,
+        partIndex: 0,
+      };
+    };
     try {
       expect(renderedPoints(otherRenderer)).toEqual(["shared"]);
-      layer.annotationListQuery.value = "keep";
+      layer.annotationListQuery.value = "<description";
+      await expect
+        .poll(() => layer.annotationListOrder?.[1]?.state)
+        .toBe(otherState);
+      await expect
+        .poll(
+          () =>
+            tab.element.querySelectorAll(".neuroglancer-annotation-description")
+              .length,
+        )
+        .toBe(2);
+      hover(firstState);
+      expect(hoveredRow()).toContain("keep");
+      hover(otherState);
+      expect(hoveredRow()).toContain("reject");
+
+      layer.annotationListQuery.value = "keep <description";
       await expect.poll(() => renderedPoints(otherRenderer)).toEqual([]);
       expect(renderedPoints(firstRenderer)).toEqual(["shared"]);
+      await expect.poll(() => layer.annotationListOrder?.length).toBe(1);
+      expect(hoveredRow()).toBeUndefined();
+
       layer.annotationListQuery.value = "";
       await expect
         .poll(() => renderedPoints(otherRenderer))
         .toEqual(["shared"]);
     } finally {
+      tab.element.remove();
+      tab.dispose();
       detach();
       otherRenderer.dispose();
       firstRenderer.dispose();
