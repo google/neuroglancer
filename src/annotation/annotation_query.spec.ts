@@ -356,6 +356,50 @@ describe("executeAnnotationQuery", () => {
     expect(result.count).toBe(2);
   });
 
+  it.each([9, 17, 32])(
+    "matches small lists with %i numeric filters",
+    (count) => {
+      const fields = Array.from({ length: count }, (_, i) => `field${i}`);
+      const schema = buildAnnotationQuerySchema(
+        fields.map((identifier) => ({ ...INT_SPEC, identifier })),
+      );
+      const query = parseAnnotationQuery(
+        schema,
+        fields.map((id) => `${id}=1`).join(" "),
+      );
+      if ("errors" in query) throw new Error("Expected a valid query");
+      const matchingValues = new Map(fields.map((id) => [id, 1]));
+      const nonmatchingValues = new Map(matchingValues);
+      nonmatchingValues.set(fields[count - 1], 0);
+      const { indices } = executeAnnotationQuery(
+        [
+          { description: "", values: matchingValues },
+          { description: "", values: nonmatchingValues },
+        ],
+        query,
+      );
+      expect(Array.from(indices!)).toEqual([0]);
+    },
+  );
+
+  it("reports an error for numeric filters on more than 32 fields", () => {
+    const fields = Array.from({ length: 33 }, (_, i) => `field${i}`);
+    const schema = buildAnnotationQuerySchema(
+      fields.map((identifier) => ({ ...INT_SPEC, identifier })),
+    );
+    const text = fields.map((id) => `${id}=1`).join(" ");
+    expect(parseAnnotationQuery(schema, text)).toEqual({
+      errors: [
+        {
+          begin: 0,
+          end: text.length,
+          message:
+            "Annotation queries support numeric filters on at most 32 fields",
+        },
+      ],
+    });
+  });
+
   it("filters by enum include", () => {
     const q = parseAnnotationQuery(schema, "status=pending") as any;
     const result = executeAnnotationQuery(items, q);

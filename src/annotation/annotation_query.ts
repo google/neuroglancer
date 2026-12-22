@@ -311,6 +311,9 @@ export interface AnnotationQueryResult extends NumericalSummaryQueryResult {
 // Parser
 // ============================================================================
 
+const maxNumericalConstraints = 32;
+const numericalConstraintLimitError = `Annotation queries support numeric filters on at most ${maxNumericalConstraints} fields`;
+
 const emptyQuery = (): AnnotationFilterQuery => ({
   prefix: undefined,
   regexp: undefined,
@@ -350,7 +353,7 @@ export function parseAnnotationQuery(
     schema.boolProps.map((p) => p.identifier.toLowerCase()),
   );
   const allFieldIds = new Set([...allNumericIds, ...allEnumIds, ...allBoolIds]);
-  return resolvePropertyQuery(queryText, {
+  const result = resolvePropertyQuery(queryText, {
     createQuery: emptyQuery,
     isCategoricalAssignmentField: (field) =>
       allEnumIds.has(field.toLowerCase()) ||
@@ -495,6 +498,21 @@ export function parseAnnotationQuery(
     defaultSort: { fieldId: "index", order: "<" },
     regexpFlags: "i",
   });
+  if (
+    !("errors" in result) &&
+    result.numericalConstraints.length > maxNumericalConstraints
+  ) {
+    return {
+      errors: [
+        {
+          begin: 0,
+          end: queryText.length,
+          message: numericalConstraintLimitError,
+        },
+      ],
+    };
+  }
+  return result;
 }
 
 /** Convert an AnnotationFilterQuery back to a query string. */
@@ -590,14 +608,6 @@ export function unparseAnnotationQuery(
 // Query executor
 // ============================================================================
 
-function makeIndicesArray(
-  length: number,
-): Uint32Array | Uint16Array | Uint8Array {
-  if (length <= 0xff) return new Uint8Array(length);
-  if (length <= 0xffff) return new Uint16Array(length);
-  return new Uint32Array(length);
-}
-
 /**
  * Execute an annotation filter query against a list of items.
  *
@@ -612,6 +622,11 @@ export function executeAnnotationQuery(
   query: AnnotationFilterQuery,
   coordFieldIds?: ReadonlySet<string>,
 ): AnnotationQueryResult {
+  const { numericalConstraints } = query;
+  const numConstraints = numericalConstraints.length;
+  if (numConstraints > maxNumericalConstraints) {
+    throw new RangeError(numericalConstraintLimitError);
+  }
   const n = items.length;
   const allIndices = new Uint32Array(n);
   for (let i = 0; i < n; ++i) allIndices[i] = i;
@@ -661,11 +676,14 @@ export function executeAnnotationQuery(
     | Uint16Array
     | Uint8Array
     | undefined;
-  const { numericalConstraints } = query;
-  if (numericalConstraints.length > 0) {
-    const numConstraints = numericalConstraints.length;
+  if (numConstraints > 0) {
     const fullMask = 2 ** numConstraints - 1;
-    const mask = makeIndicesArray(indices.length);
+    const mask =
+      numConstraints <= 8
+        ? new Uint8Array(indices.length)
+        : numConstraints <= 16
+          ? new Uint16Array(indices.length)
+          : new Uint32Array(indices.length);
     for (let ci = 0; ci < numConstraints; ++ci) {
       const { fieldId, bounds } = numericalConstraints[ci];
       const [lo, hi] = bounds as [number, number];
@@ -683,7 +701,7 @@ export function executeAnnotationQuery(
           passes = typeof v === "number" && v >= lo && v <= hi;
         }
         if (passes) {
-          (mask as Uint32Array)[j] |= bit;
+          mask[j] |= bit;
         }
       }
     }
@@ -692,7 +710,7 @@ export function executeAnnotationQuery(
     const filtered = new Uint32Array(indices.length);
     let outLen = 0;
     for (let j = 0; j < indices.length; ++j) {
-      if ((mask as Uint32Array)[j] === fullMask) {
+      if (mask[j] === fullMask) {
         filtered[outLen++] = indices[j];
       }
     }
@@ -740,11 +758,7 @@ export function executeAnnotationQuery(
     query,
     indices: finalIndices,
     intermediateIndices,
-    intermediateIndicesMask: intermediateIndicesMask as
-      | Uint32Array
-      | Uint16Array
-      | Uint8Array
-      | undefined,
+    intermediateIndicesMask,
     count: finalIndices.length,
     total: n,
     errors: [],
