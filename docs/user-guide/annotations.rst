@@ -247,6 +247,8 @@ In the filter query, use ``reviewed=true`` or ``reviewed=false`` for
 boolean properties. Use ``status=approved`` for an enum option,
 ``status=approved|pending`` for either option, or ``-status=approved``
 to exclude an option.
+Coordinate filters match annotations whose extent along the filtered axis
+overlaps the requested range, even if their midpoint is outside that range.
 If the query is invalid, an error appears below the input and the list
 is shown without applying the text query.
 A saved annotation filter also applies to the 2D and 3D views when the

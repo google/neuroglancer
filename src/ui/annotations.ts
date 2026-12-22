@@ -510,14 +510,23 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
       };
     }),
   );
+  const coordFieldIds = new Set(coordDimNames);
   const observedBounds = schema.numericProps.map((prop) => {
+    const isCoordinate = coordFieldIds.has(prop.identifier);
     let min = Infinity;
     let max = -Infinity;
     for (const item of items) {
-      const value = item.values.get(prop.identifier);
-      if (typeof value !== "number" || Number.isNaN(value)) continue;
-      min = Math.min(min, value);
-      max = Math.max(max, value);
+      if (isCoordinate) {
+        const bounds = item.coordBounds?.get(prop.identifier);
+        if (bounds === undefined || !bounds.every(Number.isFinite)) continue;
+        min = Math.min(min, bounds[0]);
+        max = Math.max(max, bounds[1]);
+      } else {
+        const value = item.values.get(prop.identifier);
+        if (typeof value !== "number" || Number.isNaN(value)) continue;
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+      }
     }
     if (!Number.isFinite(min) || !Number.isFinite(max)) return undefined;
     return (prop.bounds = [min, max]);
@@ -538,7 +547,7 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
     schema,
     schemaKey,
     observedBounds,
-    coordFieldIds: new Set(coordDimNames),
+    coordFieldIds,
     declaredPropertyIds: new Set(specs.keys()),
     derivedAnalysis,
     loadedCounts,

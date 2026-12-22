@@ -509,6 +509,36 @@ test("the viewport applies a restored annotation query without opening the tab",
   }
 });
 
+test("coordinate filters match geometry outside the range of annotation midpoints", async () => {
+  const viewer = new Viewer(new DisplayContext(document.createElement("div")));
+  viewer.coordinateSpace.restoreState({
+    x: [1, "m"],
+    y: [1, "m"],
+    z: [1, "m"],
+  });
+  const managedLayer = makeLayer(viewer.layerSpecification, "annotations", {
+    type: "annotation",
+    source: "local://annotations",
+    annotations: [
+      { id: "line", type: "line", pointA: [0, 0, 0], pointB: [10, 0, 0] },
+      { id: "point", type: "point", point: [8, 0, 0] },
+    ],
+    annotationListQuery: "x>=2 x<=3",
+  });
+  try {
+    const { layer } = managedLayer;
+    if (!(layer instanceof AnnotationUserLayer)) {
+      throw new Error("Expected an annotation layer");
+    }
+    await expect
+      .poll(() => layer.annotationStates.states[0]?.filteredAnnotationIds.value)
+      .toEqual(new Set(["line"]));
+  } finally {
+    managedLayer.dispose();
+    viewer.dispose();
+  }
+});
+
 test("viewport filtering keeps duplicate annotation IDs scoped to their source", async () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   viewer.coordinateSpace.restoreState({
