@@ -59,6 +59,16 @@ export function verifyFinitePositiveFloat(obj: any): number {
   );
 }
 
+export function verifyFiniteNonZeroFloat(obj: any): number {
+  const x = verifyFiniteFloat(obj);
+  if (x !== 0) {
+    return x;
+  }
+  throw new Error(
+    `Expected non-zero finite floating-point number, but received: ${x}.`,
+  );
+}
+
 export function makeVerifyNumberInInterval(minValue: number, maxValue: number) {
   return (obj: any) => {
     const x = verifyFloat(obj);

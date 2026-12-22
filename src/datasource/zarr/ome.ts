@@ -34,7 +34,7 @@ import {
   parseFixedLengthArray,
   verifyBoolean,
   verifyFiniteFloat,
-  verifyFinitePositiveFloat,
+  verifyFiniteNonZeroFloat,
   verifyObject,
   verifyObjectProperty,
   verifyOptionalObjectProperty,
@@ -228,11 +228,13 @@ function parseOmeCoordinateSystem(coordinateSystem: unknown): CoordinateSpace {
 }
 
 function parseScaleTransform(rank: number, obj: unknown) {
+  // Negative scale factors are allowed, and flip the corresponding axis. Zero is
+  // rejected because the resulting transform would not be invertible.
   const scales = verifyObjectProperty(obj, "scale", (values) =>
     parseFixedLengthArray(
       new Float64Array(rank),
       values,
-      verifyFinitePositiveFloat,
+      verifyFiniteNonZeroFloat,
     ),
   );
   return matrix.createHomogeneousScaleMatrix(Float64Array, scales);

@@ -8,6 +8,7 @@
 # ]
 # ///
 
+import json
 import os
 import pathlib
 import shutil
@@ -47,6 +48,21 @@ def write_data(path: str, version: str):
     )
 
 
+def create_negative_scale(source_dir: str, output_dir: str):
+    """Copies an OME-Zarr 0.5 multiscale, negating the `y` scale and translation."""
+    shutil.rmtree(output_dir, ignore_errors=True)
+    shutil.copytree(source_dir, output_dir)
+
+    metadata_path = pathlib.Path(output_dir) / "zarr.json"
+    metadata = json.loads(metadata_path.read_text())
+    for multiscale in metadata["attributes"]["ome"]["multiscales"]:
+        y = [axis["name"] for axis in multiscale["axes"]].index("y")
+        for dataset in multiscale["datasets"]:
+            for transform in dataset["coordinateTransformations"]:
+                transform[transform["type"]][y] *= -1
+    metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")
+
+
 def create_ocdbt(files_dir: str, ocdbt_dir: str):
     shutil.rmtree(ocdbt_dir, ignore_errors=True)
 
@@ -77,6 +93,10 @@ def create_zip(directory_path: str, zip_path: str):
 
 write_data("simple_0.4", version="0.4")
 write_data("simple_0.5", version="0.5")
+create_negative_scale(
+    os.path.join(THIS_DIR, "simple_0.5"),
+    os.path.join(THIS_DIR, "negative_scale_0.5"),
+)
 create_zip(
     os.path.join(THIS_DIR, "simple_0.5"), os.path.join(THIS_DIR, "simple_0.5.zip")
 )
