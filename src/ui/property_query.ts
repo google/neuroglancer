@@ -149,6 +149,7 @@ export interface PropertyQueryDomainResolver<
   isCategoricalAssignmentField?: (field: string) => boolean;
   defaultSort: ResolvedPropertyQuerySort;
   regexpFlags?: string;
+  regexpTrailingSlashIsLiteral?: boolean;
   textUnavailableError?: string;
   duplicateSortMessage?: (
     clause: PropertyQuerySortClause,
@@ -415,7 +416,10 @@ export function resolvePropertyQuery<Query extends ResolvedPropertyQueryBase>(
         continue;
       }
       try {
-        query.regexp = new RegExp(clause.pattern, resolver.regexpFlags);
+        const pattern = resolver.regexpTrailingSlashIsLiteral
+          ? clause.text.slice(1)
+          : clause.pattern;
+        query.regexp = new RegExp(pattern, resolver.regexpFlags);
       } catch {
         errors.push({
           begin: clause.begin,
@@ -461,7 +465,7 @@ export function serializePropertyQueryClause(
           : `${clause.field}=#${clause.value}`
       }`;
     case "regexp":
-      return `/${clause.pattern}/`;
+      return `/${clause.pattern}${clause.closed ? "/" : ""}`;
     case "text":
       return clause.value;
   }

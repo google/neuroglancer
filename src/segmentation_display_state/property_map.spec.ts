@@ -705,9 +705,20 @@ describe("parseSegmentQuery", () => {
     });
   });
 
-  test("serializes regular expressions with canonical delimiters", () => {
-    const query = parseSegmentQuery(map, "/foo/");
-    if ("errors" in query) throw new Error("Expected a valid query");
-    expect(unparseSegmentQuery(map, query)).toBe("/foo/");
-  });
+  test.each([
+    ["/^foo", true],
+    ["/^foo/", false],
+    ["/^foo\\/", false],
+  ])(
+    "preserves legacy regex matching for %s across serialization",
+    (text, matchesHyphen) => {
+      const query = parseSegmentQuery(map, text);
+      if ("errors" in query) throw new Error("Expected a valid query");
+      const serialized = unparseSegmentQuery(map, query);
+      for (const parsed of [query, parseSegmentQuery(map, serialized)]) {
+        expect(parsed.regexp?.test("foo/bar")).toBe(true);
+        expect(parsed.regexp?.test("foo-bar")).toBe(matchesHyphen);
+      }
+    },
+  );
 });

@@ -882,6 +882,8 @@ export function parseSegmentQuery(
       (clause.exclude ? query.excludeTags : query.includeTags).push(tag);
     },
     defaultSort: { fieldId: getDefaultSortField(db), order: "<" },
+    // Saved segment queries use a leading slash only; any later slash is data.
+    regexpTrailingSlashIsLiteral: true,
     textUnavailableError:
       labels === undefined && tagNames.length === 0
         ? "No label property"
@@ -1172,7 +1174,10 @@ export function executeSegmentQuery(
     } else if (fieldId === "label") {
       sortByLabel(orderCoeff);
     } else {
-      sortByProperty(properties.find((p) => p.id === fieldId)!, orderCoeff);
+      sortByProperty(
+        properties.find((p) => p.id === fieldId)!,
+        orderCoeff,
+      );
     }
   }
 
@@ -1250,7 +1255,7 @@ export function unparseSegmentQuery(
   if (prefix !== undefined) {
     clauses.push({ type: "text", value: prefix });
   } else if (regexp !== undefined) {
-    clauses.push({ type: "regexp", pattern: regexp.source, closed: true });
+    clauses.push({ type: "regexp", pattern: regexp.source, closed: false });
   }
   for (const tag of query.includeTags) {
     clauses.push({
