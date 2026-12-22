@@ -52,11 +52,16 @@ const exposedRegions = new Map<string, string>([
   ["shared-lookup-bucket", "eu-central-1"],
   ["write-bucket", "us-west-2"],
   ["china-bucket", "cn-north-1"],
+  ["blocked-endpoint-bucket", "us-west-2"],
+  ["missing-object-bucket", "us-west-2"],
 ]);
 const failingRegionLookups = new Set(["failing-lookup-bucket"]);
 
 let requestedUrls: string[] = [];
 let regionLookups: string[] = [];
+// Requests for which the stubbed fetch fails with a network error, as a browser reports a
+// blocked host or a response without CORS headers.
+let failsWithNetworkError: (url: string) => boolean = () => false;
 
 async function readUrl(store: KvStore, key: string) {
   requestedUrls = [];
@@ -76,6 +81,7 @@ describe("S3 read endpoints", () => {
   beforeEach(() => {
     regionLookups = [];
     requestedUrls = [];
+    failsWithNetworkError = () => false;
     vi.stubGlobal("fetch", async (input: RequestInfo, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.url;
       const root = url.match(/^https:\/\/([^/]+)\.s3\.amazonaws\.com\/$/);
@@ -93,6 +99,7 @@ describe("S3 read endpoints", () => {
         });
       }
       requestedUrls.push(url);
+      if (failsWithNetworkError(url)) throw new TypeError("Failed to fetch");
       const response = new Response("{}");
       Object.defineProperty(response, "url", { value: url });
       return response;
@@ -213,5 +220,55 @@ describe("S3 read endpoints", () => {
         `https://write-bucket.s3.amazonaws.com/${tile(i)}/.zattrs`,
       );
     }
+  });
+
+  test("an endpoint that fails while the global endpoint works is dropped", async () => {
+    const bucket = "blocked-endpoint-bucket";
+    failsWithNetworkError = (url) => url.includes(".dualstack.");
+    const store = getStore(bucket);
+    for (let i = 0; i < 100; ++i) {
+      requestedUrls = [];
+      const response = await store.read(`${tile(i)}/.zattrs`, {});
+      expect(response).toBeDefined();
+      const last = requestedUrls[requestedUrls.length - 1].split("?")[0];
+      expect(last).not.toContain(".dualstack.");
+      if (requestedUrls.length > 1) {
+        expect(requestedUrls[0]).toContain(".dualstack.");
+        expect(last).toBe(
+          `https://${bucket}.s3.amazonaws.com/${tile(i)}/.zattrs`,
+        );
+      }
+    }
+    // Both dual-stack endpoints have been dropped: no request goes to them any more.
+    const counts = new Map<string, number>();
+    for (let i = 100; i < 300; ++i) {
+      const url = await readUrl(store, `${tile(i)}/.zattrs`);
+      expect(url).not.toContain(".dualstack.");
+      countReadBases(counts, url);
+    }
+    expect(counts.size).toBe(3);
+  });
+
+  test("an endpoint is kept if the global endpoint fails too", async () => {
+    const bucket = "missing-object-bucket";
+    failsWithNetworkError = (url) => url.includes("/missing");
+    const store = getStore(bucket);
+    let retried = 0;
+    for (let i = 0; i < 20; ++i) {
+      requestedUrls = [];
+      expect(await store.read(`${tile(i)}/missing`, {})).toBeUndefined();
+      if (requestedUrls.length > 1) {
+        ++retried;
+        expect(requestedUrls[1].split("?")[0]).toBe(
+          `https://${bucket}.s3.amazonaws.com/${tile(i)}/missing`,
+        );
+      }
+    }
+    expect(retried).toBeGreaterThan(0);
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 452; ++i) {
+      countReadBases(counts, await readUrl(store, `${tile(i)}/.zattrs`));
+    }
+    expect(counts.size).toBe(5);
   });
 });

@@ -67,11 +67,17 @@ such as the following:
                "ETag",
                "Content-Range",
                "Content-Encoding",
-               "Content-Length"
+               "Content-Length",
+               "x-amz-bucket-region"
            ],
            "MaxAgeSeconds": 3000
        }
    ]
+
+Exposing ``x-amz-bucket-region`` lets Neuroglancer look up the bucket's region
+and spread reads across the bucket's regional endpoints as well as its global
+one, which speeds up loading many small objects. Without it, all reads go
+through ``https://<bucket>.s3.amazonaws.com/``.
 
 .. warning::
    Write operations (e.g. for :ref:`voxel-annotation`) are sent as
@@ -100,7 +106,8 @@ If you accept these limitations and risks, add ``PUT`` to ``AllowedMethods``. Wh
                "ETag",
                "Content-Range",
                "Content-Encoding",
-               "Content-Length"
+               "Content-Length",
+               "x-amz-bucket-region"
            ],
            "MaxAgeSeconds": 3000
        }

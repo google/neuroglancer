@@ -151,6 +151,11 @@ function hashString(s: string): number {
   return h >>> 0;
 }
 
+// Read endpoints found not to work in this session: a request to one failed with a network or
+// CORS error (status 0), and the same request then succeeded on the bucket's global endpoint.
+// For example, a proxy may block the dual-stack names.
+const failedReadEndpoints = new Set<string>();
+
 export class S3KvStoreBase<
   SharedKvStoreContext extends SharedKvStoreContextBase,
 > implements KvStore
@@ -179,36 +184,74 @@ export class S3KvStoreBase<
       readBaseUrls = this.readBaseUrls = await readBaseUrls;
     }
     if (readBaseUrls.length === 1) return readBaseUrls[0];
-    return readBaseUrls[
-      hashString(getReadEndpointShardKey(key)) % readBaseUrls.length
-    ];
+    const urls = readBaseUrls.filter((url) => !failedReadEndpoints.has(url));
+    if (urls.length === 0) return this.baseUrl;
+    return urls[hashString(getReadEndpointShardKey(key)) % urls.length];
   }
 
   // Random query parameter (ignored by S3) so cached responses are never
   // used — same rationale as GcsKvStore.getObjectUrl: stale ACAO headers on
   // 304s (S3's CORS headers also vary with the Origin) and staleness after
   // this or another session writes to the bucket.
-  private async getObjectUrl(key: string): Promise<string> {
-    return (
-      this.getBaseObjectUrl(key, await this.getReadBaseUrl(key)) +
-      `?neuroglancer=${getRandomHexString()}`
-    );
+  private async getObjectUrl(
+    key: string,
+  ): Promise<{ url: string; fetchOkImpl: FetchOk }> {
+    const readBaseUrl = await this.getReadBaseUrl(key);
+    return {
+      url:
+        this.getBaseObjectUrl(key, readBaseUrl) +
+        `?neuroglancer=${getRandomHexString()}`,
+      fetchOkImpl: this.getReadFetchOk(readBaseUrl),
+    };
+  }
+
+  /**
+   * Returns the `FetchOk` for reads through `readBaseUrl`.  For an endpoint other than `baseUrl`,
+   * a request that fails with a network or CORS error (status 0) is retried once through
+   * `baseUrl`.  If the retry succeeds, the endpoint is not used again in this session.  If it
+   * fails too, the endpoint is kept and the retry's error is thrown: status 0 doesn't by itself
+   * show that the endpoint is at fault.
+   */
+  private getReadFetchOk(readBaseUrl: string): FetchOk {
+    const { fetchOkImpl, baseUrl } = this;
+    if (readBaseUrl === baseUrl) return fetchOkImpl;
+    return async (input, init) => {
+      try {
+        return await fetchOkImpl(input, init);
+      } catch (e) {
+        const url = typeof input === "string" ? input : input.url;
+        if (
+          !(e instanceof HttpError) ||
+          e.status !== 0 ||
+          !url.startsWith(readBaseUrl)
+        ) {
+          throw e;
+        }
+        init?.signal?.throwIfAborted();
+        const response = await fetchOkImpl(
+          baseUrl + url.substring(readBaseUrl.length),
+          init,
+        );
+        failedReadEndpoints.add(readBaseUrl);
+        return response;
+      }
+    };
   }
 
   async stat(
     key: string,
     options: StatOptions,
   ): Promise<StatResponse | undefined> {
-    const url = await this.getObjectUrl(key);
-    return stat(this, key, url, options, this.fetchOkImpl);
+    const { url, fetchOkImpl } = await this.getObjectUrl(key);
+    return stat(this, key, url, options, fetchOkImpl);
   }
 
   async read(
     key: string,
     options: DriverReadOptions,
   ): Promise<ReadResponse | undefined> {
-    const url = await this.getObjectUrl(key);
-    return read(this, key, url, options, this.fetchOkImpl);
+    const { url, fetchOkImpl } = await this.getObjectUrl(key);
+    return read(this, key, url, options, fetchOkImpl);
   }
 
   list(prefix: string, options: DriverListOptions): Promise<ListResponse> {
