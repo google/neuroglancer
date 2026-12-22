@@ -618,7 +618,19 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
       layer.annotationListQuery.value = "keep <description";
       await expect.poll(() => renderedPoints(otherRenderer)).toEqual([]);
       expect(renderedPoints(firstRenderer)).toEqual(["shared"]);
-      await expect.poll(() => layer.annotationListOrder?.length).toBe(1);
+      await expect
+        .poll(() =>
+          Array.from(
+            tab.element.querySelectorAll(
+              ".neuroglancer-annotation-description",
+            ),
+            (element) => element.textContent,
+          ),
+        )
+        .toEqual(["keep"]);
+      hover(firstState);
+      expect(hoveredRow()).toContain("keep");
+      hover(otherState);
       expect(hoveredRow()).toBeUndefined();
 
       layer.annotationListQuery.value = "";
