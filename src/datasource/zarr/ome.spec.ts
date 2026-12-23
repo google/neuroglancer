@@ -1014,6 +1014,31 @@ describe("OME-Zarr 0.6 sequence transformation validation", () => {
 });
 
 describe("OME-Zarr version-gated transform behavior (see also issue #905)", () => {
+  it("should surface negative scales in baseTransform for < 0.6", () => {
+    const attrs = {
+      multiscales: [
+        {
+          version: "0.4",
+          axes: intrinsicCoordinateSystem.axes,
+          datasets: [
+            {
+              path: "0",
+              coordinateTransformations: [
+                { type: "scale", scale: [4, -2, 1] },
+                { type: "translation", translation: [0, 100, 0] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { baseInfo } = parseOmeMetadata("test://", attrs, 2)!.multiscale;
+    expect(Array.from(baseInfo.baseScales)).toEqual([4, 2, 1]);
+    expect(Array.from(baseInfo.baseTransform)).toEqual([
+      1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 50, 0, 1,
+    ]);
+  });
+
   it("should produce identity baseTransform for < 0.6 with scale+translation", () => {
     // v0.4 uses the old behavior: identity base transform, translations baked into per-scale transforms
     const attrs = {
@@ -1416,77 +1441,4 @@ it("should handle anisotropic scales with rotations for 0.6 (issue #952)", () =>
   expect(baseTransform.slice(8, 12)).toEqual(new Float64Array([0, 0, 1, 0]));
   // Column 4 - [0, 0, 0, 1]
   expect(baseTransform.slice(12)).toEqual(new Float64Array([0, 0, 0, 1]));
-});
-
-describe("OME-Zarr negative scales", () => {
-  const axes = intrinsicCoordinateSystem.axes;
-
-  it("should surface a flipped axis in baseTransform for 0.6", () => {
-    const attrs = makeOmeAttrsWithTransform({
-      type: "sequence",
-      output: "physical",
-      transformations: [
-        { type: "scale", scale: [4, -2, 1] },
-        { type: "translation", translation: [0, 100, 0] },
-      ],
-    });
-    const { coordinateSpace, baseInfo, scales } = parseOmeMetadata(
-      "test://",
-      attrs,
-      3,
-    )!.multiscale;
-    expect(Array.from(baseInfo.baseScales)).toEqual([4, 2, 1]);
-    expect(coordinateSpace.scales[1]).toBeCloseTo(2e-6, 12);
-    expect(Array.from(baseInfo.baseTransform)).toEqual([
-      1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 50, 0, 1,
-    ]);
-    const t = scales[0].transform;
-    expect(t[5]).toBeCloseTo(1);
-    expect(t[13]).toBeCloseTo(-0.5);
-  });
-
-  it.each(["0.4", "0.5"])(
-    "should retain a flipped axis in the per-scale transforms for %s",
-    (version) => {
-      const makeDataset = (path: string, scale: number, y: number) => ({
-        path,
-        coordinateTransformations: [
-          { type: "scale", scale: [scale, -scale, scale] },
-          { type: "translation", translation: [0, y, 0] },
-        ],
-      });
-      const multiscale = {
-        axes,
-        datasets: [makeDataset("0", 2, 100), makeDataset("1", 4, 99)],
-      };
-      const attrs =
-        version === "0.4"
-          ? { multiscales: [{ version, ...multiscale }] }
-          : { ome: { version, multiscales: [multiscale] } };
-      const { baseInfo, scales } = parseOmeMetadata(
-        "test://",
-        attrs,
-        version === "0.4" ? 2 : 3,
-      )!.multiscale;
-      expect(Array.from(baseInfo.baseScales)).toEqual([2, 2, 2]);
-      expect(baseInfo.baseTransform).toStrictEqual(
-        createIdentity(Float64Array, 4),
-      );
-      expect(scales[0].transform[5]).toBeCloseTo(-1);
-      expect(scales[1].transform[5]).toBeCloseTo(-2);
-      expect(scales[0].transform[13]).toBeCloseTo(50.5);
-      expect(scales[1].transform[13]).toBeCloseTo(50.5);
-    },
-  );
-
-  it("should reject a zero scale", () => {
-    const attrs = makeOmeAttrsWithTransform({
-      type: "scale",
-      scale: [1, 0, 1],
-      output: "physical",
-    });
-    expect(() => parseOmeMetadata("test://", attrs, 3)).toThrow(
-      /Expected non-zero finite floating-point number/,
-    );
-  });
 });

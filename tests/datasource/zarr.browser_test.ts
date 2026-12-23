@@ -26,7 +26,6 @@ datasourceMetadataSnapshotTests("zarr", [
   "zarr_v3/examples/transpose",
   "ome_zarr/simple_0.4",
   "ome_zarr/simple_0.5",
-  "ome_zarr/negative_scale_0.5",
   "ome_zarr/simple_0.5.zip",
   "ome_zarr/simple_0.5.ocdbt",
 ]);

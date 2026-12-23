@@ -758,8 +758,12 @@ function parseOmeMultiscale(
     }
   }
 
+  const hasNegativeScale = baseScales.some(
+    (_, i) => baseTransform[i * (rank + 1) + i] < 0,
+  );
   const useNewBehavior =
-    version !== "0.4" && version !== "0.5-dev" && version !== "0.5";
+    hasNegativeScale ||
+    (version !== "0.4" && version !== "0.5-dev" && version !== "0.5");
 
   if (useNewBehavior) {
     // Current behavior (>= 0.6): per-scale transforms relative to base,
