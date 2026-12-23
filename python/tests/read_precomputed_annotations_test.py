@@ -105,6 +105,25 @@ def test_polyline_properties_not_sorted_by_alignment(tmp_path: pathlib.Path):
     assert _props_by_id(reader, annotation) == expected
 
 
+def test_get_within_spatial_bounds_at_upper_bound(tmp_path: pathlib.Path):
+    writer = write_annotations.AnnotationWriter(
+        coordinate_space=_coordinate_space(), annotation_type="point"
+    )
+    for z in range(5):
+        writer.add_point([1, 2, z], id=z)
+    writer.write(tmp_path)
+
+    reader = _open_reader(tmp_path)
+    assert reader.upper_bound == (1.0, 2.0, 4.0)
+    for z in range(5):
+        result = reader.get_within_spatial_bounds(
+            lower_bound=[0, 0, z], upper_bound=[10, 10, z]
+        )
+        assert [a.id for a in result] == [str(z)]
+    result = reader.get_within_spatial_bounds(lower_bound=[0, 0, 5])
+    assert list(result) == []
+
+
 def test_get_within_spatial_bounds_line(tmp_path: pathlib.Path):
     lines = {
         0: ([0, 0, 0], [10, 10, 10]),  # Passes through the query box.

@@ -636,7 +636,8 @@ class AnnotationReader:
                 )
                 + 1
             )
-            min_chunk = np.maximum(0, min_chunk)
+            # Annotations at `self.upper_bound` are in the last chunk.
+            min_chunk = np.clip(min_chunk, 0, np.array(grid_shape) - 1)
             max_chunk = np.minimum(grid_shape, max_chunk)
             for coords in np.ndindex(*(max_chunk - min_chunk)):
                 if limit is not None and count >= limit:
