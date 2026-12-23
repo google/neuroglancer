@@ -759,7 +759,7 @@ function parseOmeMultiscale(
   }
 
   const useNewBehavior =
-    (version !== "0.4" && version !== "0.5-dev" && version !== "0.5");
+    version !== "0.4" && version !== "0.5-dev" && version !== "0.5";
 
   if (useNewBehavior) {
     // Current behavior (>= 0.6): per-scale transforms relative to base,
