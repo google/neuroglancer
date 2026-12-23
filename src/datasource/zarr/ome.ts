@@ -758,11 +758,7 @@ function parseOmeMultiscale(
     }
   }
 
-  const hasNegativeScale = baseScales.some(
-    (_, i) => baseTransform[i * (rank + 1) + i] < 0,
-  );
   const useNewBehavior =
-    hasNegativeScale ||
     (version !== "0.4" && version !== "0.5-dev" && version !== "0.5");
 
   if (useNewBehavior) {
