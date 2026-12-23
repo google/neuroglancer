@@ -343,8 +343,11 @@ async function resolveOmeMultiscale(
   const baseScale = multiscale.scales[0];
   const baseZarrMetadata = scaleZarrMetadata[0];
   for (let i = 0; i < rank; ++i) {
-    const lower = (lowerBounds[i] = baseScale.transform[(rank + 1) * rank + i]);
-    upperBounds[i] = lower + baseZarrMetadata.shape[i];
+    const origin = baseScale.transform[(rank + 1) * rank + i];
+    const size = baseZarrMetadata.shape[i];
+    const flipped = baseScale.transform[(rank + 1) * i + i] < 0;
+    lowerBounds[i] = flipped ? origin - size : origin;
+    upperBounds[i] = flipped ? origin : origin + size;
   }
   const boundingBox = makeIdentityTransformedBoundingBox({
     lowerBounds,

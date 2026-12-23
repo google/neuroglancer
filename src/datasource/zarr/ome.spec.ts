@@ -1014,6 +1014,38 @@ describe("OME-Zarr 0.6 sequence transformation validation", () => {
 });
 
 describe("OME-Zarr version-gated transform behavior (see also issue #905)", () => {
+  it("should keep negative scales in the per-scale transforms for < 0.6", () => {
+    const attrs = {
+      multiscales: [
+        {
+          version: "0.4",
+          axes: intrinsicCoordinateSystem.axes,
+          datasets: [
+            {
+              path: "0",
+              coordinateTransformations: [
+                { type: "scale", scale: [4, -2, 1] },
+                { type: "translation", translation: [0, 100, 0] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { baseInfo, scales } = parseOmeMetadata(
+      "test://",
+      attrs,
+      2,
+    )!.multiscale;
+    expect(Array.from(baseInfo.baseScales)).toEqual([4, 2, 1]);
+    expect(baseInfo.baseTransform).toStrictEqual(
+      createIdentity(Float64Array, 4),
+    );
+    expect(Array.from(scales[0].transform)).toEqual([
+      1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 50.5, -0.5, 1,
+    ]);
+  });
+
   it("should produce identity baseTransform for < 0.6 with scale+translation", () => {
     // v0.4 uses the old behavior: identity base transform, translations baked into per-scale transforms
     const attrs = {

@@ -34,7 +34,7 @@ import {
   parseFixedLengthArray,
   verifyBoolean,
   verifyFiniteFloat,
-  verifyFinitePositiveFloat,
+  verifyFiniteNonZeroFloat,
   verifyObject,
   verifyObjectProperty,
   verifyOptionalObjectProperty,
@@ -232,7 +232,7 @@ function parseScaleTransform(rank: number, obj: unknown) {
     parseFixedLengthArray(
       new Float64Array(rank),
       values,
-      verifyFinitePositiveFloat,
+      verifyFiniteNonZeroFloat,
     ),
   );
   return matrix.createHomogeneousScaleMatrix(Float64Array, scales);
