@@ -1014,7 +1014,7 @@ describe("OME-Zarr 0.6 sequence transformation validation", () => {
 });
 
 describe("OME-Zarr version-gated transform behavior (see also issue #905)", () => {
-  it("should surface negative scales in baseTransform for < 0.6", () => {
+  it("should keep negative scales in the per-scale transforms for < 0.6", () => {
     const attrs = {
       multiscales: [
         {
@@ -1032,10 +1032,17 @@ describe("OME-Zarr version-gated transform behavior (see also issue #905)", () =
         },
       ],
     };
-    const { baseInfo } = parseOmeMetadata("test://", attrs, 2)!.multiscale;
+    const { baseInfo, scales } = parseOmeMetadata(
+      "test://",
+      attrs,
+      2,
+    )!.multiscale;
     expect(Array.from(baseInfo.baseScales)).toEqual([4, 2, 1]);
-    expect(Array.from(baseInfo.baseTransform)).toEqual([
-      1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 50, 0, 1,
+    expect(baseInfo.baseTransform).toStrictEqual(
+      createIdentity(Float64Array, 4),
+    );
+    expect(Array.from(scales[0].transform)).toEqual([
+      1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, -0.5, 50.5, -0.5, 1,
     ]);
   });
 
