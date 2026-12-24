@@ -100,4 +100,15 @@ describe("fetchOk network errors", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     },
   );
+
+  test("ignores Request signal when init.signal is null", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response("data"));
+    const request = new Request(sameOriginUrl, {
+      signal: AbortSignal.abort(),
+    });
+    expect(await run(request, { signal: null })).toBe("data");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

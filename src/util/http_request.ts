@@ -146,7 +146,11 @@ export async function fetchOk(
         ++networkErrorAttempt !== maxNetworkErrorAttempts
       ) {
         const signal =
-          init?.signal ?? (input instanceof Request ? input.signal : undefined);
+          init?.signal === undefined
+            ? input instanceof Request
+              ? input.signal
+              : undefined
+            : (init.signal ?? undefined);
         await raceWithAbort(
           new Promise((resolve) =>
             setTimeout(resolve, pickDelay(networkErrorAttempt - 1)),
