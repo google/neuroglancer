@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { raceWithAbort } from "#src/util/abort.js";
 import type { ProgressListener } from "#src/util/progress_listener.js";
 
 export class HttpError extends Error {
@@ -73,6 +74,7 @@ export class HttpError extends Error {
 }
 
 const maxAttempts = 32;
+const maxNetworkErrorAttempts = 5;
 const minDelayMilliseconds = 500;
 const maxDelayMilliseconds = 10000;
 
@@ -91,23 +93,72 @@ export function pickDelay(attemptNumber: number): number {
 }
 
 /**
+ * Indicates whether a request that failed with a network or CORS error is worth retrying.
+ *
+ * `fetch` reports network errors and CORS errors identically.  CORS errors are not transient, and are
+ * the normal response to a missing file from some servers.  Therefore, only `GET` and `HEAD` requests
+ * to the origin of the page itself, which fail due to CORS only if redirected, are retried.
+ */
+function shouldRetryNetworkError(
+  input: RequestInfo,
+  init: RequestInit | undefined,
+): boolean {
+  try {
+    // Resolves the URL and method in the same way as `fetch`.
+    const { method, url } = new Request(input, init);
+    const { origin } = new URL(url);
+    return (
+      (method === "GET" || method === "HEAD") &&
+      // "null" is any opaque origin, such as that of a `file:` URL or a sandboxed page.
+      origin !== "null" &&
+      origin === globalThis.origin
+    );
+  } catch {
+    // The request itself is invalid.
+    return false;
+  }
+}
+
+/**
  * Issues a `fetch` request.
  *
  * If the request fails due to an HTTP status outside `[200, 300)`, throws an `HttpError`.  If the
  * request fails due to a network or CORS restriction, throws an `HttpError` with a `status` of `0`.
  *
- * If the request fails due to a transient error (429, 503, 504), retry.
+ * If the request fails due to a transient error (429, 503, 504), retry.  A `GET` or `HEAD` request to
+ * the origin of the page is also retried, fewer times, if it fails due to a network error.
  */
 export async function fetchOk(
   input: RequestInfo,
   init?: RequestInitWithProgress,
 ): Promise<Response> {
+  let networkErrorAttempt = 0;
   for (let requestAttempt = 0; ;) {
     init?.signal?.throwIfAborted();
     let response: Response;
     try {
       response = await fetch(input, init);
     } catch (error) {
+      // For example, Chromium fails requests in progress when a network interface is added or removed.
+      if (
+        error instanceof TypeError &&
+        shouldRetryNetworkError(input, init) &&
+        ++networkErrorAttempt !== maxNetworkErrorAttempts
+      ) {
+        const signal =
+          init?.signal === undefined
+            ? input instanceof Request
+              ? input.signal
+              : undefined
+            : (init.signal ?? undefined);
+        await raceWithAbort(
+          new Promise((resolve) =>
+            setTimeout(resolve, pickDelay(networkErrorAttempt - 1)),
+          ),
+          signal,
+        );
+        continue;
+      }
       throw HttpError.fromRequestError(input, error);
     }
     if (!response.ok) {
