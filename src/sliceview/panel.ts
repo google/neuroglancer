@@ -44,13 +44,14 @@ import { registerActionListener } from "#src/util/event_action_map.js";
 import {
   disableZProjection,
   identityMat4,
-  kAxes,
   mat4,
+  quat,
   vec3,
   vec4,
 } from "#src/util/geom.js";
 import { startRelativeMouseDrag } from "#src/util/mouse_drag.js";
 import type { TouchRotateInfo } from "#src/util/touch_bindings.js";
+import { sliceViewDragRotation, TrackballDrag } from "#src/util/trackball.js";
 import {
   FramebufferConfiguration,
   OffscreenCopyHelper,
@@ -96,8 +97,8 @@ void emit(vec4 color, highp uint pickId) {
 }
 
 const tempVec3 = vec3.create();
-const tempVec3b = vec3.create();
 const tempVec4 = vec4.create();
+const tempQuat = quat.create();
 
 export class SliceViewPanel extends RenderedDataPanel {
   declare viewer: SliceViewerState;
@@ -184,27 +185,22 @@ export class SliceViewPanel extends RenderedDataPanel {
         const { mouseState } = this.viewer;
         if (mouseState.updateUnconditionally()) {
           const initialPosition = Float32Array.from(mouseState.position);
+          const { pose } = this.navigationState;
+          // The drag anchors at the orientation it starts from and derives each new orientation
+          // from the cumulative displacement, so returning the cursor to the press point returns
+          // the view to where it started.  `initialPosition` is the fixed point: the data under
+          // the cursor at the press, which every move keeps where it is on screen by shifting the
+          // position, so the slice turns about that point rather than the center of the panel.
+          const drag = new TrackballDrag(sliceViewDragRotation);
           startRelativeMouseDrag(e.detail, (_event, deltaX, deltaY) => {
             this.context.flagContinuousCameraMotion();
-            const { pose } = this.navigationState;
-            const xAxis = vec3.transformQuat(
-              tempVec3,
-              kAxes[0],
-              pose.orientation.orientation,
-            );
-            const yAxis = vec3.transformQuat(
-              tempVec3b,
-              kAxes[1],
-              pose.orientation.orientation,
-            );
-            this.viewer.navigationState.pose.rotateAbsolute(
-              yAxis,
-              ((-deltaX / 4.0) * Math.PI) / 180.0,
-              initialPosition,
-            );
-            this.viewer.navigationState.pose.rotateAbsolute(
-              xAxis,
-              ((-deltaY / 4.0) * Math.PI) / 180.0,
+            pose.setOrientation(
+              drag.nextOrientation(
+                tempQuat,
+                pose.orientation.orientation,
+                deltaX,
+                deltaY,
+              ),
               initialPosition,
             );
           });
