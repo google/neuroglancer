@@ -1632,6 +1632,10 @@ export class VisibleRenderLayerTracker<
           visibleLayers.set(typedLayer, info);
           layerAdded(typedLayer, info);
           typedLayer.attach(info);
+        } else {
+          // Move to the end, so that the map stays in layer order, which is the draw order.
+          visibleLayers.delete(typedLayer);
+          visibleLayers.set(typedLayer, info);
         }
         info.seenGeneration = curGeneration;
       }
