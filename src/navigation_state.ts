@@ -72,6 +72,7 @@ export class TrackableNavigationSimpleLink extends TrackableEnum<NavigationSimpl
 
 const tempVec3 = vec3.create();
 const tempQuat = quat.create();
+const tempQuatb = quat.create();
 
 function makeLinked<
   T extends RefCounted & { changed: NullarySignal },
@@ -1846,7 +1847,47 @@ export class DisplayPose extends RefCounted {
     this.orientation.changed.dispatch();
   }
 
+  /**
+   * Rotates by `angle` about `axis`, where `axis` is in the global frame rather than the local
+   * frame of the current orientation, adjusting the position so that `fixedPoint` is held.
+   */
   rotateAbsolute(axis: vec3, angle: number, fixedPoint: Float32Array) {
+    const newOrientation = quat.setAxisAngle(tempQuatb, axis, angle);
+    quat.multiply(newOrientation, newOrientation, this.orientation.orientation);
+    this.setOrientation(newOrientation, fixedPoint);
+  }
+
+  /**
+   * Sets the orientation to `newOrientation`, and, if `fixedPoint` is given, adjusts the position
+   * so that `fixedPoint` keeps the same coordinates in the transformed coordinate frame.
+   * `fixedPoint` takes voxel coordinates of the global coordinate space, at full rank.
+   *
+   * Unlike `rotateRelative`, this does not compose with the current orientation.  It normalizes
+   * before storing, which the fixed-point adjustment needs: that transforms a vector by the stored
+   * orientation, and assumes a unit quaternion.
+   *
+   * With a fixed point the new position depends on the current one, through the local-frame
+   * coordinates recomputed from it.  Repeated calls with the same fixed point leave those
+   * unchanged, so returning the orientation returns the position too, up to float32 rounding.
+   */
+  setOrientation(newOrientation: quat, fixedPoint?: Float32Array) {
+    if (fixedPoint !== undefined) {
+      this.setOrientationAboutFixedPoint(newOrientation, fixedPoint);
+      return;
+    }
+    const orientation = this.orientation.orientation;
+    quat.normalize(orientation, newOrientation);
+    this.orientation.changed.dispatch();
+  }
+
+  /**
+   * Sets the orientation to `newOrientation`, adjusting the position so that `fixedPoint` keeps
+   * the same coordinates in the transformed coordinate frame.
+   */
+  private setOrientationAboutFixedPoint(
+    newOrientation: quat,
+    fixedPoint: Float32Array,
+  ) {
     const {
       coordinateSpace: { value: coordinateSpace },
       value: voxelCoordinates,
@@ -1861,8 +1902,6 @@ export class DisplayPose extends RefCounted {
       },
     } = this;
     const { scales } = coordinateSpace;
-    const temp = quat.create();
-    quat.setAxisAngle(temp, axis, angle);
     const orientation = this.orientation.orientation;
 
     // We want the coordinates in the transformed coordinate frame of the fixed point to remain
@@ -1886,7 +1925,7 @@ export class DisplayPose extends RefCounted {
 
     // We then compute the newPosition by:
     // newPosition := fixedPoint - newOrientation * fixedPointLocal.
-    quat.multiply(orientation, temp, orientation);
+    quat.normalize(orientation, newOrientation);
     vec3.transformQuat(fixedPointLocal, fixedPointLocal, orientation);
 
     for (let i = 0; i < displayRank; ++i) {

@@ -42,6 +42,15 @@ export interface TouchTranslateInfo {
   centerY: number;
   deltaX: number;
   deltaY: number;
+
+  /**
+   * Identifies the gesture this event belongs to, for a handler that accumulates `deltaX` and
+   * `deltaY` and so needs to know where one gesture ends and the next begins.  Only inequality is
+   * meaningful; the values are not consecutive.  A touch identifier won't work, since the spec
+   * (https://www.w3.org/TR/touch-events/) requires one to be unique only among the touches
+   * active at one time, and a browser may reuse them across gestures.
+   */
+  gestureId: number;
 }
 
 export interface TouchPinchInfo {
@@ -148,6 +157,14 @@ export class TouchEventBinder<
   private prevCenterY = 0;
   private translated = false;
 
+  /**
+   * Counts the changes in the number of touches that began on this element, so it advances at
+   * every gesture boundary and also when a finger is added or lifted within one: successive
+   * one-finger drags get 1, 3, 5.  A `touchcancel` is such a change, so it ends a gesture as a
+   * `touchend` does.
+   */
+  private gestureId = 0;
+
   private startHold = this.registerCancellable(
     throttle(
       (
@@ -176,7 +193,9 @@ export class TouchEventBinder<
 
   private handleTouchEvent(event: TouchEvent) {
     if (event.target === this.target) {
-      event.preventDefault();
+      // `touchcancel` is not cancelable, and Chrome may log a warning for an attempt to cancel an
+      // event that is not.
+      if (event.cancelable) event.preventDefault();
     } else {
       return;
     }
@@ -217,6 +236,7 @@ export class TouchEventBinder<
       newTouches.size === 0
     ) {
       this.moved = false;
+      ++this.gestureId;
 
       if (event.type === "touchstart") {
         this.startHold(event, event.eventPhase, centerX, centerY);
@@ -298,6 +318,7 @@ export class TouchEventBinder<
         deltaY,
         centerX,
         centerY,
+        gestureId: this.gestureId,
       };
       this.dispatch(`touchtranslate${newTouches.size}`, event, info);
     }
@@ -356,6 +377,12 @@ export class TouchEventBinder<
       this.handleTouchEvent(event);
     });
     this.registerEventListener(target, "touchend", (event: TouchEvent) => {
+      this.handleTouchEvent(event);
+    });
+    // The operating system cancels a touch for a system gesture, a palm on the glass, or a
+    // notification.  Without this listener the cancelled touches stay in `prevTouches`, so the
+    // next gesture with the same number of fingers looks like a continuation of this one.
+    this.registerEventListener(target, "touchcancel", (event: TouchEvent) => {
       this.handleTouchEvent(event);
     });
   }

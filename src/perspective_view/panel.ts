@@ -60,12 +60,13 @@ import {
   DownsamplingBasedOnFrameRateCalculator,
   FrameTimingMethod,
 } from "#src/util/framerate.js";
-import { kAxes, kZeroVec4, mat4, vec3, vec4 } from "#src/util/geom.js";
+import { kAxes, kZeroVec4, mat4, quat, vec3, vec4 } from "#src/util/geom.js";
 import { startRelativeMouseDrag } from "#src/util/mouse_drag.js";
 import type {
   TouchRotateInfo,
   TouchTranslateInfo,
 } from "#src/util/touch_bindings.js";
+import { perspectiveDragRotation, TrackballDrag } from "#src/util/trackball.js";
 import { WatchableMap } from "#src/util/watchable_map.js";
 import { withSharedVisibility } from "#src/visibility_priority/frontend.js";
 import { isProjectionLayer } from "#src/volume_rendering/trackable_volume_rendering_mode.js";
@@ -186,6 +187,7 @@ void emit(vec4 color, float depth, float intensity, highp uint pickId) {
 const tempVec3 = vec3.create();
 const tempVec4 = vec4.create();
 const tempMat4 = mat4.create();
+const tempQuat = quat.create();
 
 // Copy the OIT values to the main color buffer
 function defineTransparencyCopyShader(builder: ShaderBuilder) {
@@ -306,6 +308,11 @@ export class PerspectivePanel extends RenderedDataPanel {
     60 /* downsamplingPersistenceDurationInFrames */,
   );
   private isContinuousCameraMotionInProgress = false;
+  /**
+   * Accumulates touch rotation across the events of one gesture.  See the
+   * `rotate-out-of-plane-via-touchtranslate` handler.
+   */
+  private readonly touchRotateDrag = new TrackballDrag(perspectiveDragRotation);
   get shouldDownsample() {
     return (
       this.viewer.enableAdaptiveDownsampling.value &&
@@ -504,15 +511,20 @@ export class PerspectivePanel extends RenderedDataPanel {
       element,
       "rotate-via-mouse-drag",
       (e: ActionEvent<MouseEvent>) => {
+        const { pose } = this.navigationState;
+        // The drag anchors at the orientation it starts from and derives each new orientation from
+        // the cumulative displacement, so returning the cursor to the press point returns the
+        // camera to where it started.
+        const drag = new TrackballDrag(perspectiveDragRotation);
         startRelativeMouseDrag(e.detail, (_event, deltaX, deltaY) => {
           this.context.flagContinuousCameraMotion();
-          this.navigationState.pose.rotateRelative(
-            kAxes[1],
-            ((deltaX / 4.0) * Math.PI) / 180.0,
-          );
-          this.navigationState.pose.rotateRelative(
-            kAxes[0],
-            ((-deltaY / 4.0) * Math.PI) / 180.0,
+          pose.setOrientation(
+            drag.nextOrientation(
+              tempQuat,
+              pose.orientation.orientation,
+              deltaX,
+              deltaY,
+            ),
           );
         });
       },
@@ -537,13 +549,17 @@ export class PerspectivePanel extends RenderedDataPanel {
       (e: ActionEvent<TouchTranslateInfo>) => {
         this.context.flagContinuousCameraMotion();
         const { detail } = e;
-        this.navigationState.pose.rotateRelative(
-          kAxes[1],
-          ((detail.deltaX / 4.0) * Math.PI) / 180.0,
-        );
-        this.navigationState.pose.rotateRelative(
-          kAxes[0],
-          ((-detail.deltaY / 4.0) * Math.PI) / 180.0,
+        const { pose } = this.navigationState;
+        // `TouchTranslateInfo` reports per-event increments, and a new `gestureId` marks the
+        // boundary between one gesture and the next, where the accumulation has to restart.
+        pose.setOrientation(
+          this.touchRotateDrag.nextOrientation(
+            tempQuat,
+            pose.orientation.orientation,
+            detail.deltaX,
+            detail.deltaY,
+            detail.gestureId,
+          ),
         );
       },
     );
