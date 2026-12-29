@@ -1146,10 +1146,11 @@ export function executeSegmentQuery(
     }
     // if the regular expression returns nothing
     // then assudme the user wants to search through the tags
-    // and/or tag descriptions
+    // and/or tag descriptions, if there are any
     if (
-      (indices.length == 0 && regexp !== undefined) ||
-      (db!.labels == undefined && regexp != undefined)
+      db!.tags !== undefined &&
+      ((indices.length == 0 && regexp !== undefined) ||
+        (db!.labels == undefined && regexp != undefined))
     ) {
       indices = makeIndicesArray(totalIds, totalIds);
       for (let i = 0; i < totalIds; ++i) {

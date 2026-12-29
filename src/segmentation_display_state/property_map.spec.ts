@@ -647,3 +647,39 @@ describe("parseSegmentQuery", () => {
     `);
   });
 });
+
+describe("executeSegmentQuery", () => {
+  test("handles regular expression without matches when there are no tags", () => {
+    const map = new PreprocessedSegmentPropertyMap({
+      inlineProperties: {
+        ids: BigUint64Array.of(1n, 2n),
+        properties: [{ type: "label", id: "label", values: ["EB", "FB"] }],
+      },
+    });
+    const execute = (query: string) =>
+      executeSegmentQuery(map, parseSegmentQuery(map, query));
+    expect(execute("/EB")).toMatchObject({ count: 1, total: 2 });
+    expect(execute("/eb")).toMatchObject({ count: 0, total: 2 });
+  });
+
+  test("falls back to tags when regular expression matches no labels", () => {
+    const map = new PreprocessedSegmentPropertyMap({
+      inlineProperties: {
+        ids: BigUint64Array.of(1n, 2n),
+        properties: [
+          { type: "label", id: "label", values: ["EB", "FB"] },
+          {
+            type: "tags",
+            id: "tags",
+            tags: ["abc", "def"],
+            tagDescriptions: ["foo", "bar"],
+            values: ["\u0000", "\u0001"],
+          },
+        ],
+      },
+    });
+    const result = executeSegmentQuery(map, parseSegmentQuery(map, "/foo"));
+    expect(result.count).toBe(2);
+    expect(result.tags?.map(({ tag }) => tag)).toEqual(["abc"]);
+  });
+});
