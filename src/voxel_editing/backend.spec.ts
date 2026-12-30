@@ -1881,6 +1881,19 @@ describe("BackendVoxelAccessor: mid-flight invalidation", () => {
     await p1;
   });
 
+  it("reads after an undo or redo see the restored data", async () => {
+    const key = makeLodChunkKey("0,0,0", 0);
+    const accessor = (controller as any).getAccessor(0);
+    controller.commitVoxels([{ key, indices: [0], value: 5n, seq: 1 }]);
+    await (controller as any).flushPendingLocked();
+    // Each read caches the chunk that the next step rewrites.
+    expect(await accessor.getValue(0, 0, 0)).toBe(5n);
+    await controller.undo();
+    expect(await accessor.getValue(0, 0, 0)).toBe(0n);
+    await controller.redo();
+    expect(await accessor.getValue(0, 0, 0)).toBe(5n);
+  });
+
   it("flood fill flushes pending edits before reading", async () => {
     const key = makeLodChunkKey("0,0,0", 0);
     controller.commitVoxels([{ key, indices: [0], value: 5n, seq: 1 }]);
