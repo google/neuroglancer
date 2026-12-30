@@ -1224,6 +1224,7 @@ export class VoxelEditingController extends SharedObject {
           change.indices,
           valuesToApply,
         );
+        this.getAccessor(parsedKey.lodIndex).invalidate(parsedKey.chunkKey);
         chunksToReload.add(lodChunkKey);
       } catch (e) {
         success = false;
