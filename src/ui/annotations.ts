@@ -537,6 +537,10 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
     schemaKey,
     observedBounds,
     coordFieldIds,
+    coordinateColumns: [
+      ...globalNames.map((name) => `global:${name}`),
+      ...localNames.map((name) => `local:${name}`),
+    ],
     declaredPropertyIds: new Set(specs.keys()),
     derivedAnalysis,
     isMutable,
@@ -661,8 +665,9 @@ export class AnnotationLayerView extends AccordionTab {
   private gridTemplate = "";
   // Property column state
   private shownPropertyIds = new Set<string>();
-  private sortState: { propertyId: string; order: "asc" | "desc" } | undefined =
-    undefined;
+  private hiddenCoordinateColumns: string[] = [];
+  private showTypeColumn = true;
+  private updateColumnSortControls: (() => void)[] = [];
   private curColumnConfigGeneration = 0;
   private prevColumnConfigGeneration = -1;
   private numDimColumns = 0;
@@ -969,11 +974,11 @@ export class AnnotationLayerView extends AccordionTab {
       }, 200),
     );
     queryInput.addEventListener("input", () => {
-      this.layer.annotationListQuery.value = queryInput.value;
+      this.layer.annotationQuery.value = queryInput.value;
     });
     this.registerDisposer(
-      this.layer.annotationListQuery.changed.add(() => {
-        queryInput.value = this.layer.annotationListQuery.value;
+      this.layer.annotationQuery.changed.add(() => {
+        queryInput.value = this.layer.annotationQuery.value;
         debouncedQuery();
       }),
     );
@@ -1058,15 +1063,7 @@ export class AnnotationLayerView extends AccordionTab {
         this.updateView();
       }),
     );
-    // Initialize column/sort/query state from persisted layer values.
-    for (const id of this.layer.annotationListShownColumns.value) {
-      this.shownPropertyIds.add(id);
-    }
-    const persistedSort = this.layer.annotationListSortState.value;
-    if (persistedSort !== null) {
-      this.sortState = persistedSort;
-    }
-    this.queryInput.value = this.layer.annotationListQuery.value;
+    this.queryInput.value = this.layer.annotationQuery.value;
     this.updateCoordinateSpace();
     this.updateAttachedAnnotationLayerStates();
     this.updateSelectionView();
@@ -1367,7 +1364,7 @@ export class AnnotationLayerView extends AccordionTab {
       columns.length > 0
         ? { columns, dimColumnCount: numDimColumns }
         : undefined,
-      this.layer.annotationListTypeColumnVisible.value,
+      this.showTypeColumn,
     );
     for (const [column, width] of elementColumnWidths.entries()) {
       this.setColumnWidth(column, width);
@@ -1416,56 +1413,45 @@ export class AnnotationLayerView extends AccordionTab {
     return result;
   }
 
-  private setPropertyColumnVisible(fieldId: string, visible: boolean) {
-    const { shownPropertyIds } = this;
-    if (shownPropertyIds.has(fieldId) === visible) return;
-    if (!visible) {
-      shownPropertyIds.delete(fieldId);
-      if (this.sortState?.propertyId === fieldId) {
-        this.sortState = undefined;
-        this.layer.annotationListSortState.value = null;
-      }
-    } else {
-      shownPropertyIds.add(fieldId);
-    }
-    this.layer.annotationListShownColumns.value = [...shownPropertyIds];
-    ++this.curColumnConfigGeneration;
-    this.forceUpdateView();
-  }
-
-  private setTypeColumnVisible(visible: boolean) {
-    this.layer.annotationListTypeColumnVisible.value = visible;
-    if (!visible && this.sortState?.propertyId === "type") {
-      this.sortState = undefined;
-      this.layer.annotationListSortState.value = null;
-    }
-    ++this.curColumnConfigGeneration;
-    this.forceUpdateView();
-  }
-
-  private getCoordinateColumnId(kind: "global" | "local", name: string) {
-    return `${kind}:${name}`;
-  }
-
-  private setCoordinateColumnVisible(
-    kind: "global" | "local",
-    name: string,
+  private setQueryColumnVisible(
+    columnId: string,
     visible: boolean,
+    defaultVisible: boolean,
   ) {
-    const id = this.getCoordinateColumnId(kind, name);
-    const hidden = new Set(this.layer.annotationListHiddenCoordinates.value);
-    if (visible) {
-      hidden.delete(id);
-    } else {
-      hidden.add(id);
-      if (this.sortState?.propertyId === name) {
-        this.sortState = undefined;
-        this.layer.annotationListSortState.value = null;
-      }
+    const query = this.annotationQueryResult.value?.query;
+    const includeColumns =
+      query?.includeColumns.filter((id) => id !== columnId) ?? [];
+    const excludeColumns =
+      query?.excludeColumns.filter((id) => id !== columnId) ?? [];
+    if (visible !== defaultVisible) {
+      (visible ? includeColumns : excludeColumns).push(columnId);
     }
-    this.layer.annotationListHiddenCoordinates.value = [...hidden];
-    ++this.curColumnConfigGeneration;
+    this.writeCurrentStateToQueryText({ includeColumns, excludeColumns });
     this.forceUpdateView();
+  }
+
+  private getPropertyColumnId(id: string) {
+    return id.toLowerCase() === "type" ? `property:${id}` : id;
+  }
+
+  private getSortedPropertyColumns(
+    query: AnnotationFilterQuery | undefined,
+    data: ReturnType<typeof getAnnotationQueryData>,
+  ) {
+    return (query?.sortBy ?? []).flatMap(({ fieldId }) => {
+      if (
+        fieldId === "index" ||
+        fieldId === "description" ||
+        (!data.declaredPropertyIds.has(fieldId) &&
+          !data.derivedAnalysis.schemas.some(
+            (spec) => spec.identifier === fieldId,
+          ))
+      ) {
+        return [];
+      }
+      const columnId = this.getPropertyColumnId(fieldId);
+      return query?.excludeColumns.includes(columnId) ? [] : [columnId];
+    });
   }
 
   private getPropertyColumnControl(id: string) {
@@ -1473,7 +1459,13 @@ export class AnnotationLayerView extends AccordionTab {
       label: id,
       isVisible: () => this.shownPropertyIds.has(id),
       setVisible: (visible: boolean) =>
-        this.setPropertyColumnVisible(id, visible),
+        this.setQueryColumnVisible(
+          this.getPropertyColumnId(id),
+          visible,
+          this.annotationQueryResult.value?.query.sortBy.some(
+            (sort) => sort.fieldId === id,
+          ) ?? false,
+        ),
     };
   }
 
@@ -1483,8 +1475,8 @@ export class AnnotationLayerView extends AccordionTab {
     if (id === "type") {
       controls.push({
         label: "geometry type",
-        isVisible: () => this.layer.annotationListTypeColumnVisible.value,
-        setVisible: (visible) => this.setTypeColumnVisible(visible),
+        isVisible: () => this.showTypeColumn,
+        setVisible: (visible) => this.setQueryColumnVisible(id, visible, true),
       });
     }
     if (showProperty) controls.push(this.getPropertyColumnControl(id));
@@ -1499,15 +1491,13 @@ export class AnnotationLayerView extends AccordionTab {
     ) => {
       if (!indices.some((index) => coordinateSpace.names[index] === id))
         return [];
+      const columnId = `${kind}:${id}`;
       return [
         {
           label: kind === "global" ? id : `${id} (local)`,
-          isVisible: () =>
-            !this.layer.annotationListHiddenCoordinates.value.includes(
-              this.getCoordinateColumnId(kind, id),
-            ),
+          isVisible: () => !this.hiddenCoordinateColumns.includes(columnId),
           setVisible: (visible: boolean) =>
-            this.setCoordinateColumnVisible(kind, id, visible),
+            this.setQueryColumnVisible(columnId, visible, true),
         },
       ];
     };
@@ -1528,45 +1518,46 @@ export class AnnotationLayerView extends AccordionTab {
   private getSortDirection(
     fieldId: string,
   ): PropertyListSortDirection | undefined {
-    if (this.sortState?.propertyId !== fieldId) return undefined;
-    return this.sortState.order === "asc" ? "ascending" : "descending";
+    const order = this.annotationQueryResult.value?.query.sortBy.find(
+      (sort) => sort.fieldId === fieldId,
+    )?.order;
+    return order === "<"
+      ? "ascending"
+      : order === ">"
+        ? "descending"
+        : undefined;
   }
 
   private setSortDirection(
     fieldId: string,
     direction: PropertyListSortDirection | undefined,
   ) {
-    this.sortState =
-      direction === undefined
-        ? undefined
-        : {
-            propertyId: fieldId,
-            order: direction === "ascending" ? "asc" : "desc",
-          };
-    this.layer.annotationListSortState.value = this.sortState ?? null;
+    const query = this.annotationQueryResult.value?.query;
+    const includeColumns = new Set(query?.includeColumns);
+    for (const columnId of this.getSortedPropertyColumns(
+      query,
+      this.layer.getAnnotationListQueryData(),
+    )) {
+      if (columnId !== this.getPropertyColumnId(fieldId)) {
+        includeColumns.add(columnId);
+      }
+    }
     this.writeCurrentStateToQueryText({
-      sortBy:
-        direction === undefined
-          ? []
-          : [
-              {
-                fieldId,
-                order: direction === "ascending" ? "<" : ">",
-              },
-            ],
+      sortBy: [{ fieldId, order: direction === "descending" ? ">" : "<" }],
+      includeColumns: [...includeColumns],
     });
-    ++this.curColumnConfigGeneration;
     this.forceUpdateView();
   }
 
   private bindSortControl(label: HTMLElement, fieldId: string) {
-    return bindPropertyListSortControl({
+    const { update } = bindPropertyListSortControl({
       label,
       fieldId,
-      allowClear: true,
+      allowClear: false,
       getDirection: () => this.getSortDirection(fieldId),
       onChange: (direction) => this.setSortDirection(fieldId, direction),
     });
+    this.updateColumnSortControls.push(update);
   }
 
   private createPropertyColumnHeader(
@@ -1707,7 +1698,8 @@ export class AnnotationLayerView extends AccordionTab {
       enumConstraints: lastQuery?.enumConstraints ?? [],
       boolConstraints: lastQuery?.boolConstraints ?? [],
       sortBy: lastQuery?.sortBy ?? [],
-      includeColumns: [],
+      includeColumns: lastQuery?.includeColumns ?? [],
+      excludeColumns: lastQuery?.excludeColumns ?? [],
       ...overrides,
     };
     const schemaBoundsMap = new Map(
@@ -1739,7 +1731,7 @@ export class AnnotationLayerView extends AccordionTab {
       schemaEnumLabelMap,
     );
     this.queryInput.value = text;
-    this.layer.annotationListQuery.value = text;
+    this.layer.annotationQuery.value = text;
   }
 
   private setNumericalSummaryQuery = (query: NumericalSummaryQuery) => {
@@ -1747,32 +1739,6 @@ export class AnnotationLayerView extends AccordionTab {
       numericalConstraints: query.numericalConstraints,
       sortBy: query.sortBy,
     });
-    // Merge includeColumns: keep non-numeric shown columns, update numeric ones.
-    const numericIds = new Set(
-      this.annotationQuerySchema.numericProps.map((p) => p.identifier),
-    );
-    const newShown = new Set<string>();
-    for (const id of this.shownPropertyIds) {
-      if (!numericIds.has(id)) newShown.add(id);
-    }
-    for (const id of query.includeColumns) {
-      newShown.add(id);
-    }
-    this.shownPropertyIds = newShown;
-    this.layer.annotationListShownColumns.value = [...newShown];
-    // Sync sortBy → sortState (first non-index/description sort).
-    const firstSort = query.sortBy.find(
-      (s) => s.fieldId !== "index" && s.fieldId !== "description",
-    );
-    this.sortState =
-      firstSort !== undefined
-        ? {
-            propertyId: firstSort.fieldId,
-            order: firstSort.order === "<" ? "asc" : "desc",
-          }
-        : undefined;
-    this.layer.annotationListSortState.value = this.sortState ?? null;
-    ++this.curColumnConfigGeneration;
     this.forceUpdateView();
   };
 
@@ -2030,6 +1996,51 @@ export class AnnotationLayerView extends AccordionTab {
       return;
     }
     if (
+      this.updated &&
+      this.curCoordinateSpaceGeneration ===
+        this.prevCoordinateSpaceGeneration &&
+      this.curColumnConfigGeneration === this.prevColumnConfigGeneration
+    ) {
+      return;
+    }
+
+    const data = this.layer.getAnnotationListQueryData();
+    const queryText = this.layer.annotationQuery.value;
+    const parsed =
+      queryText.trim() === ""
+        ? undefined
+        : parseAnnotationQuery(data.schema, queryText, data.coordinateColumns);
+    const invalid = parsed !== undefined && "errors" in parsed;
+    this.updateQueryErrors(invalid ? parsed.errors : undefined);
+    const parsedTextQuery = invalid ? undefined : parsed;
+    const includeColumns = parsedTextQuery?.includeColumns ?? [];
+    const excludeColumns = parsedTextQuery?.excludeColumns ?? [];
+    const showTypeColumn = !excludeColumns.includes("type");
+    const coordinateColumns = new Set(data.coordinateColumns);
+    const shownPropertyIds = new Set(
+      [
+        ...includeColumns,
+        ...this.getSortedPropertyColumns(parsedTextQuery, data),
+      ]
+        .filter((id) => id !== "type" && !coordinateColumns.has(id))
+        .map((id) => id.replace(/^property:/, "")),
+    );
+    const hiddenCoordinateColumns = excludeColumns.filter((id) =>
+      coordinateColumns.has(id),
+    );
+    if (
+      this.showTypeColumn !== showTypeColumn ||
+      !arraysEqual(this.hiddenCoordinateColumns, hiddenCoordinateColumns) ||
+      !arraysEqual([...this.shownPropertyIds], [...shownPropertyIds]) ||
+      data.schemaKey !== this.annotationQuerySchemaKey
+    ) {
+      this.showTypeColumn = showTypeColumn;
+      this.hiddenCoordinateColumns = hiddenCoordinateColumns;
+      this.shownPropertyIds = shownPropertyIds;
+      ++this.curColumnConfigGeneration;
+    }
+    this.derivedAnalysis = data.derivedAnalysis;
+    if (
       this.curCoordinateSpaceGeneration !==
         this.prevCoordinateSpaceGeneration ||
       this.curColumnConfigGeneration !== this.prevColumnConfigGeneration
@@ -2040,9 +2051,9 @@ export class AnnotationLayerView extends AccordionTab {
       const { headerRow } = this;
 
       removeChildren(headerRow);
+      this.updateColumnSortControls.length = 0;
 
       const TYPE_FIELD = "type";
-      const showTypeColumn = this.layer.annotationListTypeColumnVisible.value;
       if (showTypeColumn) {
         const symbolHeader = document.createElement("div");
         symbolHeader.classList.add("neuroglancer-annotation-type-header");
@@ -2055,9 +2066,6 @@ export class AnnotationLayerView extends AccordionTab {
       }
       let i = 0;
       let gridTemplate = showTypeColumn ? "[symbol] 2ch" : "";
-      const hiddenCoordinates = new Set(
-        this.layer.annotationListHiddenCoordinates.value,
-      );
       const addDimension = (
         coordinateSpace: CoordinateSpace,
         dimIndex: number,
@@ -2091,11 +2099,8 @@ export class AnnotationLayerView extends AccordionTab {
         this.layer.manager.root.coordinateSpace.value;
       this.shownGlobalDimensionIndices = this.globalDimensionIndices.filter(
         (index) =>
-          !hiddenCoordinates.has(
-            this.getCoordinateColumnId(
-              "global",
-              globalCoordinateSpace.names[index],
-            ),
+          !hiddenCoordinateColumns.includes(
+            `global:${globalCoordinateSpace.names[index]}`,
           ),
       );
       for (const globalDim of this.shownGlobalDimensionIndices) {
@@ -2104,11 +2109,8 @@ export class AnnotationLayerView extends AccordionTab {
       const localCoordinateSpace = this.layer.localCoordinateSpace.value;
       this.shownLocalDimensionIndices = this.localDimensionIndices.filter(
         (index) =>
-          !hiddenCoordinates.has(
-            this.getCoordinateColumnId(
-              "local",
-              localCoordinateSpace.names[index],
-            ),
+          !hiddenCoordinateColumns.includes(
+            `local:${localCoordinateSpace.names[index]}`,
           ),
       );
       for (const localDim of this.shownLocalDimensionIndices) {
@@ -2170,11 +2172,6 @@ export class AnnotationLayerView extends AccordionTab {
       this.prevCoordinateSpaceGeneration = this.curCoordinateSpaceGeneration;
       this.prevColumnConfigGeneration = this.curColumnConfigGeneration;
     }
-    if (this.updated) {
-      return;
-    }
-
-    const data = this.layer.getAnnotationListQueryData();
     const { listElements } = this;
     listElements.length = 0;
     for (const [state, annotations] of data.annotationsByState) {
@@ -2186,7 +2183,6 @@ export class AnnotationLayerView extends AccordionTab {
         idToIndex.set(annotations[i].id, i);
       }
     }
-    this.derivedAnalysis = data.derivedAnalysis;
     this.updateDerivedWarning(data.derivedAnalysis.warning);
     this.displayState.derivedProperties = data.derivedAnalysis;
     this.annotationQuerySchema = data.schema;
@@ -2195,34 +2191,11 @@ export class AnnotationLayerView extends AccordionTab {
     if (data.schemaKey !== this.annotationQuerySchemaKey) {
       this.annotationQuerySchemaKey = data.schemaKey;
       this.rebuildNumericalSummary(data.declaredPropertyIds);
-      // Derived schema set changed (relevance / units): refresh column headers
-      // on the next pass so shown derived columns get correct unit labels.
-      ++this.curColumnConfigGeneration;
     }
     this.syncNumericalBounds(data.observedBounds);
-    // Parse text query for filter/sort tokens.
-    const queryText = this.layer.annotationListQuery.value;
-    const parsed =
-      queryText.trim() === ""
-        ? undefined
-        : parseAnnotationQuery(this.annotationQuerySchema, queryText);
-    const invalid = parsed !== undefined && "errors" in parsed;
-    this.updateQueryErrors(invalid ? parsed.errors : undefined);
-    const parsedTextQuery = invalid ? undefined : parsed;
-    // Apply the list's sort and column preferences to the text query.
-    const sortBy =
-      parsedTextQuery?.sortBy ??
-      (this.sortState !== undefined
-        ? [
-            {
-              fieldId: this.sortState.propertyId,
-              order:
-                this.sortState.order === "asc"
-                  ? ("<" as const)
-                  : (">" as const),
-            },
-          ]
-        : [{ fieldId: "index", order: "<" as const }]);
+    const sortBy = parsedTextQuery?.sortBy ?? [
+      { fieldId: "index", order: "<" as const },
+    ];
     const effectiveQuery: AnnotationFilterQuery = {
       prefix: parsedTextQuery?.prefix,
       regexp: parsedTextQuery?.regexp,
@@ -2230,7 +2203,8 @@ export class AnnotationLayerView extends AccordionTab {
       enumConstraints: parsedTextQuery?.enumConstraints ?? [],
       boolConstraints: parsedTextQuery?.boolConstraints ?? [],
       sortBy,
-      includeColumns: [...this.shownPropertyIds],
+      includeColumns,
+      excludeColumns,
     };
     const queryResult = executeAnnotationQuery(
       this.annotationQueryItems,
@@ -2238,6 +2212,7 @@ export class AnnotationLayerView extends AccordionTab {
       data.coordFieldIds,
     );
     this.annotationQueryResult.value = queryResult;
+    for (const update of this.updateColumnSortControls) update();
     // Reorder listElements according to query result.
     const { indices } = queryResult;
     for (let i = 0; i < indices!.length; ++i) {
@@ -3244,17 +3219,7 @@ export function UserLayerWithAnnotationsMixin<
     annotationListOrder:
       | ReadonlyArray<{ state: AnnotationLayerState; annotation: Annotation }>
       | undefined = undefined;
-    // Persisted column-selector and sort state for the annotation list view.
-    // Written by AnnotationLayerView on every user interaction; serialized by
-    // AnnotationUserLayer.toJSON / restoreState.
-    annotationListShownColumns = new WatchableValue<string[]>([]);
-    annotationListHiddenCoordinates = new WatchableValue<string[]>([]);
-    annotationListTypeColumnVisible = new TrackableBoolean(true);
-    annotationListSortState = new WatchableValue<{
-      propertyId: string;
-      order: "asc" | "desc";
-    } | null>(null);
-    annotationListQuery = new WatchableValue<string>("");
+    annotationQuery = new WatchableValue<string>("");
     annotationListExpandedProperties = new WatchableValue<string[]>([]);
     annotationListHideDerivedProperties = new TrackableBoolean(false);
     annotationListShowUnavailableOptions = new TrackableBoolean(false);
@@ -3271,7 +3236,7 @@ export function UserLayerWithAnnotationsMixin<
       let matchesByState:
         | Map<AnnotationLayerState, Set<AnnotationId>>
         | undefined;
-      const queryText = this.annotationListQuery.value;
+      const queryText = this.annotationQuery.value;
       if (
         queryText.trim() !== "" &&
         this.annotationStates.states.some(
@@ -3279,7 +3244,11 @@ export function UserLayerWithAnnotationsMixin<
         )
       ) {
         const data = this.getAnnotationListQueryData();
-        const query = parseAnnotationQuery(data.schema, queryText);
+        const query = parseAnnotationQuery(
+          data.schema,
+          queryText,
+          data.coordinateColumns,
+        );
         if (!("errors" in query)) {
           const result = executeAnnotationQuery(
             data.items,
@@ -3332,19 +3301,7 @@ export function UserLayerWithAnnotationsMixin<
       this.annotationDisplayState.shaderControls.changed.add(
         this.specificationChanged.dispatch,
       );
-      this.annotationListShownColumns.changed.add(
-        this.specificationChanged.dispatch,
-      );
-      this.annotationListHiddenCoordinates.changed.add(
-        this.specificationChanged.dispatch,
-      );
-      this.annotationListTypeColumnVisible.changed.add(
-        this.specificationChanged.dispatch,
-      );
-      this.annotationListSortState.changed.add(
-        this.specificationChanged.dispatch,
-      );
-      this.annotationListQuery.changed.add(this.specificationChanged.dispatch);
+      this.annotationQuery.changed.add(this.specificationChanged.dispatch);
       this.annotationListExpandedProperties.changed.add(
         this.specificationChanged.dispatch,
       );
@@ -3359,10 +3316,10 @@ export function UserLayerWithAnnotationsMixin<
       );
       const invalidateQueryData = () => {
         this.annotationListQueryData = undefined;
-        if (this.annotationListQuery.value !== "") updateViewportFilter();
+        if (this.annotationQuery.value !== "") updateViewportFilter();
       };
       this.registerDisposer(
-        this.annotationListQuery.changed.add(updateViewportFilter),
+        this.annotationQuery.changed.add(updateViewportFilter),
       );
       this.registerDisposer(
         this.localCoordinateSpace.changed.add(invalidateQueryData),

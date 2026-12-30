@@ -218,6 +218,35 @@ describe("parseAnnotationQuery", () => {
     expect(q.includeColumns).toContain("score");
   });
 
+  it("round-trips signed column overrides independently of sorting", () => {
+    const coordinates = ["global:x", "local:x"];
+    const coordinateSchema = buildAnnotationQuerySchema(
+      [FLOAT_SPEC],
+      [{ id: "x" }],
+    );
+    const q = parseAnnotationQuery(
+      coordinateSchema,
+      "<score |score -type -x |local:x",
+      coordinates,
+    );
+    expect(q).toMatchObject({
+      sortBy: [{ fieldId: "score", order: "<" }],
+      includeColumns: ["score", "local:x"],
+      excludeColumns: ["type", "global:x"],
+    });
+    if ("errors" in q) throw new Error("Expected a valid annotation query");
+    expect(
+      parseAnnotationQuery(
+        coordinateSchema,
+        unparseAnnotationQuery(q),
+        coordinates,
+      ),
+    ).toEqual(q);
+    expect(parseAnnotationQuery(coordinateSchema, "-missing")).toEqual({
+      errors: [{ begin: 1, end: 8, message: "Unknown column field: missing" }],
+    });
+  });
+
   it("parses numeric less-than constraint", () => {
     const q = parseAnnotationQuery(schema, "score<0.8") as any;
     expect(q.numericalConstraints[0].fieldId).toBe("score");

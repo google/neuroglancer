@@ -41,6 +41,7 @@ export interface PropertyQuerySortClause extends PropertyQueryClauseBase {
 export interface PropertyQueryColumnClause extends PropertyQueryClauseBase {
   type: "column";
   field: string;
+  exclude?: boolean;
 }
 
 export interface PropertyQueryComparisonClause extends PropertyQueryClauseBase {
@@ -138,6 +139,11 @@ export interface PropertyQueryDomainResolver<
   resolveColumnField: (
     clause: PropertyQueryColumnClause,
   ) => PropertyQueryResolution<string>;
+  applyColumnClause?: (
+    query: Query,
+    clause: PropertyQueryColumnClause,
+    fieldId: string,
+  ) => void;
   resolveNumericField: (
     clause: PropertyQueryComparisonClause,
   ) => PropertyQueryResolution<PropertyQueryNumericField>;
@@ -178,6 +184,7 @@ const assignmentPattern = /^(-?)([a-zA-Z][a-zA-Z0-9_]*)=(.*)$/;
 export function parsePropertyQuerySyntax(
   text: string,
   isCategoricalAssignmentField?: (field: string) => boolean,
+  allowExcludedColumns = false,
 ): ParsedPropertyQuery {
   const clauses: PropertyQueryClause[] = [];
   const errors: PropertyQuerySyntaxError[] = [];
@@ -199,12 +206,21 @@ export function parsePropertyQuerySyntax(
       }
       continue;
     }
-    if (text.startsWith("|")) {
+    const excludeColumn =
+      allowExcludedColumns && /^-[^\d\s|<>=-][^|<>=]*$/.test(text);
+    if (text.startsWith("|") || excludeColumn) {
       const field = text.slice(1);
       if (field === "") {
         errors.push({ begin, end, message: "Column field is missing" });
       } else {
-        clauses.push({ type: "column", text, begin, end, field });
+        clauses.push({
+          type: "column",
+          text,
+          begin,
+          end,
+          field,
+          ...(excludeColumn ? { exclude: true } : {}),
+        });
       }
       continue;
     }
@@ -337,6 +353,7 @@ export function resolvePropertyQuery<Query extends ResolvedPropertyQueryBase>(
   const syntax = parsePropertyQuerySyntax(
     text,
     resolver.isCategoricalAssignmentField,
+    resolver.applyColumnClause !== undefined,
   );
   const errors = [...syntax.errors];
   const context = { errors };
@@ -372,7 +389,9 @@ export function resolvePropertyQuery<Query extends ResolvedPropertyQueryBase>(
         errors.push(resolution.error);
       } else if (!("ignore" in resolution)) {
         const fieldId = resolution.value;
-        if (
+        if (resolver.applyColumnClause !== undefined) {
+          resolver.applyColumnClause(query, clause, fieldId);
+        } else if (
           !query.sortBy.some((sort) => sort.fieldId === fieldId) &&
           !query.includeColumns.includes(fieldId)
         ) {
@@ -455,7 +474,7 @@ export function serializePropertyQueryClause(
     case "sort":
       return `${clause.order}${clause.field}`;
     case "column":
-      return `|${clause.field}`;
+      return `${clause.exclude ? "-" : "|"}${clause.field}`;
     case "comparison":
       return `${clause.field}${clause.operator}${clause.value}`;
     case "categorical":

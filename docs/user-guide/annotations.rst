@@ -237,6 +237,20 @@ its list column. You can change column visibility without opening the
 property's filter controls. Annotation descriptions are always shown when
 present.
 
+In the query, use ``|score`` to show a property column or ``-score`` to
+hide it. Use ``-type`` to hide the geometry type column and ``-x`` to
+hide the x coordinate. Use ``global:x`` or ``local:x`` to target one
+coordinate when they share a name. The last directive for a column wins.
+Column directives do not filter annotations. The checkboxes update the
+query, which saves column visibility in the ``annotationQuery`` viewer-state
+field. Without a directive, geometry type and coordinates are shown and
+property columns are hidden unless sorted.
+
+Use ``<score`` to sort ascending or ``>score`` to sort descending. Clicking
+a column header alternates between the two directions and updates the query.
+Sorting by a property shows its column unless the query explicitly hides it,
+as in ``>score -score``. Sorting affects the list, not the viewport.
+
 The Filter and Annotations sections share the available panel height.
 The property controls scroll independently, keeping the filter query visible.
 Collapsing the Filter section leaves more room for the annotation list.

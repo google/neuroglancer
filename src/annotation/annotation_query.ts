@@ -288,6 +288,7 @@ export interface AnnotationFilterQuery extends NumericalSummaryQuery {
   regexp: RegExp | undefined;
   enumConstraints: AnnotationEnumConstraint[];
   boolConstraints: AnnotationBoolConstraint[];
+  excludeColumns: string[];
 }
 
 export interface AnnotationQueryResult extends NumericalSummaryQueryResult {
@@ -322,6 +323,7 @@ const emptyQuery = (): AnnotationFilterQuery => ({
   boolConstraints: [],
   sortBy: [],
   includeColumns: [],
+  excludeColumns: [],
 });
 
 /**
@@ -331,6 +333,7 @@ const emptyQuery = (): AnnotationFilterQuery => ({
  *   <field          sort by `field` ascending
  *   >field          sort by `field` descending  (field = property id, "description", "index")
  *   |field          show `field` as a column
+ *   -field          hide `field` as a column
  *   prop<N          numeric constraint (also <=, =, >=, >)
  *   prop=label      include enum values matching label (case-insensitive)
  *   -prop=label     exclude enum values matching label
@@ -342,6 +345,7 @@ const emptyQuery = (): AnnotationFilterQuery => ({
 export function parseAnnotationQuery(
   schema: AnnotationQuerySchema,
   queryText: string,
+  coordinateColumns: readonly string[] = [],
 ): AnnotationFilterQuery | { errors: QueryParseError[] } {
   const allNumericIds = new Set(
     schema.numericProps.map((p) => p.identifier.toLowerCase()),
@@ -353,6 +357,35 @@ export function parseAnnotationQuery(
     schema.boolProps.map((p) => p.identifier.toLowerCase()),
   );
   const allFieldIds = new Set([...allNumericIds, ...allEnumIds, ...allBoolIds]);
+  const columnFields = new Map<string, string[]>();
+  const coordinateFields = new Map<string, string[]>();
+  for (const id of coordinateColumns) {
+    columnFields.set(id.toLowerCase(), [id]);
+    const name = id.slice(id.indexOf(":") + 1).toLowerCase();
+    const columns = coordinateFields.get(name);
+    if (columns === undefined) coordinateFields.set(name, [id]);
+    else columns.push(id);
+  }
+  for (const field of allFieldIds) {
+    const id = findCanonicalId(field, schema);
+    const coordinates = coordinateFields.get(field);
+    const coordinateOnly = schema.numericProps.some(
+      (prop) => prop.identifier === id && prop.columnToggleable === false,
+    );
+    if (coordinateOnly && coordinates !== undefined) {
+      columnFields.set(field, coordinates);
+    } else if (
+      field !== "type" ||
+      !schema.enumProps.some(
+        (prop) => prop.identifier === id && prop.dataType === undefined,
+      )
+    ) {
+      columnFields.set(field === "type" ? "property:type" : field, [
+        field === "type" ? `property:${id}` : id,
+      ]);
+    }
+  }
+  columnFields.set("type", ["type"]);
   const result = resolvePropertyQuery(queryText, {
     createQuery: emptyQuery,
     isCategoricalAssignmentField: (field) =>
@@ -384,7 +417,7 @@ export function parseAnnotationQuery(
       `Duplicate sort field: ${clause.field.toLowerCase()}`,
     resolveColumnField: (clause) => {
       const fieldId = clause.field.toLowerCase();
-      if (!allFieldIds.has(fieldId)) {
+      if (!columnFields.has(fieldId)) {
         return {
           error: {
             begin: clause.begin + 1,
@@ -393,7 +426,19 @@ export function parseAnnotationQuery(
           },
         };
       }
-      return { value: findCanonicalId(fieldId, schema) };
+      return { value: fieldId };
+    },
+    applyColumnClause: (query, clause, fieldId) => {
+      const fields = columnFields.get(fieldId)!;
+      query.includeColumns = query.includeColumns.filter(
+        (id) => !fields.includes(id),
+      );
+      query.excludeColumns = query.excludeColumns.filter(
+        (id) => !fields.includes(id),
+      );
+      (clause.exclude ? query.excludeColumns : query.includeColumns).push(
+        ...fields,
+      );
     },
     resolveNumericField: (clause) => {
       const fieldId = clause.field.toLowerCase();
@@ -529,9 +574,10 @@ export function unparseAnnotationQuery(
     }
   }
   for (const col of query.includeColumns) {
-    if (!query.sortBy.find((s) => s.fieldId === col)) {
-      clauses.push({ type: "column", field: col });
-    }
+    clauses.push({ type: "column", field: col });
+  }
+  for (const col of query.excludeColumns) {
+    clauses.push({ type: "column", field: col, exclude: true });
   }
   for (const c of query.numericalConstraints) {
     const sb = schemaBoundsMap?.get(c.fieldId);

@@ -111,13 +111,7 @@ import { Tab } from "#src/widget/tab_view.js";
 const POINTS_JSON_KEY = "points";
 const ANNOTATIONS_JSON_KEY = "annotations";
 const ANNOTATION_PROPERTIES_JSON_KEY = "annotationProperties";
-const ANNOTATION_LIST_COLUMNS_KEY = "annotationListColumns";
-const ANNOTATION_LIST_HIDDEN_COORDINATES_KEY =
-  "annotationListHiddenCoordinates";
-const ANNOTATION_LIST_TYPE_COLUMN_VISIBLE_KEY =
-  "annotationListTypeColumnVisible";
-const ANNOTATION_LIST_SORT_KEY = "annotationListSort";
-const ANNOTATION_LIST_QUERY_KEY = "annotationListQuery";
+const ANNOTATION_QUERY_KEY = "annotationQuery";
 const ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY =
   "annotationListExpandedProperties";
 const ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY =
@@ -551,25 +545,6 @@ export class AnnotationUserLayer extends Base {
     this.annotationDisplayState.shaderControls.restoreState(
       specification[SHADER_CONTROLS_JSON_KEY],
     );
-    const shownColumns = verifyOptionalObjectProperty(
-      specification,
-      ANNOTATION_LIST_COLUMNS_KEY,
-      verifyStringArray,
-    );
-    if (shownColumns !== undefined) {
-      this.annotationListShownColumns.value = shownColumns;
-    }
-    const hiddenCoordinates = verifyOptionalObjectProperty(
-      specification,
-      ANNOTATION_LIST_HIDDEN_COORDINATES_KEY,
-      verifyStringArray,
-    );
-    if (hiddenCoordinates !== undefined) {
-      this.annotationListHiddenCoordinates.value = hiddenCoordinates;
-    }
-    this.annotationListTypeColumnVisible.restoreState(
-      specification[ANNOTATION_LIST_TYPE_COLUMN_VISIBLE_KEY],
-    );
     this.annotationListHideDerivedProperties.restoreState(
       specification[ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY],
     );
@@ -582,24 +557,12 @@ export class AnnotationUserLayer extends Base {
         ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY,
         verifyStringArray,
       ) ?? [];
-    const sortJson = verifyOptionalObjectProperty(
-      specification,
-      ANNOTATION_LIST_SORT_KEY,
-      verifyObject,
-    );
-    if (sortJson !== undefined) {
-      const propertyId = verifyString(sortJson["propertyId"]);
-      const order = verifyString(sortJson["order"]);
-      if (order === "asc" || order === "desc") {
-        this.annotationListSortState.value = { propertyId, order };
-      }
-    }
     const queryText = verifyOptionalObjectProperty(
       specification,
-      ANNOTATION_LIST_QUERY_KEY,
+      ANNOTATION_QUERY_KEY,
       verifyString,
     );
-    this.annotationListQuery.value = queryText ?? "";
+    this.annotationQuery.value = queryText ?? "";
   }
 
   getLegacyDataSourceSpecifications(
@@ -879,16 +842,6 @@ export class AnnotationUserLayer extends Base {
     x[SHADER_CONTROLS_JSON_KEY] =
       this.annotationDisplayState.shaderControls.toJSON();
     Object.assign(x, this.linkedSegmentationLayers.toJSON());
-    const shownColumns = this.annotationListShownColumns.value;
-    if (shownColumns.length > 0) {
-      x[ANNOTATION_LIST_COLUMNS_KEY] = shownColumns;
-    }
-    const hiddenCoordinates = this.annotationListHiddenCoordinates.value;
-    if (hiddenCoordinates.length > 0) {
-      x[ANNOTATION_LIST_HIDDEN_COORDINATES_KEY] = hiddenCoordinates;
-    }
-    x[ANNOTATION_LIST_TYPE_COLUMN_VISIBLE_KEY] =
-      this.annotationListTypeColumnVisible.toJSON();
     x[ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY] =
       this.annotationListHideDerivedProperties.toJSON();
     x[ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY] =
@@ -897,13 +850,9 @@ export class AnnotationUserLayer extends Base {
     if (expandedProperties.length > 0) {
       x[ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY] = expandedProperties;
     }
-    const sortState = this.annotationListSortState.value;
-    if (sortState !== null) {
-      x[ANNOTATION_LIST_SORT_KEY] = sortState;
-    }
-    const queryText = this.annotationListQuery.value;
+    const queryText = this.annotationQuery.value;
     if (queryText !== "") {
-      x[ANNOTATION_LIST_QUERY_KEY] = queryText;
+      x[ANNOTATION_QUERY_KEY] = queryText;
     }
     return x;
   }

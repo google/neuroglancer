@@ -472,7 +472,7 @@ test("the viewport applies a restored annotation query without opening the tab",
       { id: "high", type: "point", point: [1, 1, 1], props: [8] },
       { id: "highest", type: "point", point: [2, 2, 2], props: [9] },
     ],
-    annotationListQuery: "score>=5",
+    annotationQuery: "score>=5",
   });
   try {
     const { layer } = managedLayer;
@@ -497,7 +497,7 @@ test("the viewport applies a restored annotation query without opening the tab",
       reference.dispose();
     }
 
-    layer.annotationListQuery.value = "/[/";
+    layer.annotationQuery.value = "/[/";
     await expect.poll(() => filteredAnnotationIds.value).toBeNull();
   } finally {
     managedLayer.dispose();
@@ -519,7 +519,7 @@ test("coordinate filters match geometry outside the range of annotation midpoint
       { id: "line", type: "line", pointA: [0, 0, 0], pointB: [10, 0, 0] },
       { id: "point", type: "point", point: [8, 0, 0] },
     ],
-    annotationListQuery: "x>=2 x<=3",
+    annotationQuery: "x>=2 x<=3",
   });
   try {
     const { layer } = managedLayer;
@@ -599,7 +599,7 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
     };
     try {
       expect(renderedPoints(otherRenderer)).toEqual(["shared"]);
-      layer.annotationListQuery.value = "<description";
+      layer.annotationQuery.value = "<description";
       await expect
         .poll(() => layer.annotationListOrder?.[1]?.state)
         .toBe(otherState);
@@ -615,7 +615,7 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
       hover(otherState);
       expect(hoveredRow()).toContain("reject");
 
-      layer.annotationListQuery.value = "keep <description";
+      layer.annotationQuery.value = "keep <description";
       await expect.poll(() => renderedPoints(otherRenderer)).toEqual([]);
       expect(renderedPoints(firstRenderer)).toEqual(["shared"]);
       await expect
@@ -633,7 +633,7 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
       hover(otherState);
       expect(hoveredRow()).toBeUndefined();
 
-      layer.annotationListQuery.value = "";
+      layer.annotationQuery.value = "";
       await expect
         .poll(() => renderedPoints(otherRenderer))
         .toEqual(["shared"]);
@@ -650,22 +650,140 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
   }
 });
 
-test("annotation state keeps column preferences but drops removed options", () => {
+test("annotation column directives override defaults and stay in sync with checkboxes", async () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
-  const visibility = {
-    annotationListColumns: ["score"],
-    annotationListHiddenCoordinates: ["local:x"],
-    annotationListTypeColumnVisible: false,
-  };
+  viewer.coordinateSpace.restoreState({
+    x: [1, "m"],
+    y: [1, "m"],
+    z: [1, "m"],
+  });
+  const managedLayer = makeLayer(viewer.layerSpecification, "annotations", {
+    type: "annotation",
+    source: "local://annotations",
+    annotationProperties: [{ id: "score", type: "float32" }],
+    annotations: [
+      {
+        id: "a",
+        type: "point",
+        point: [0, 0, 0],
+        description: "keep",
+        props: [2],
+      },
+      {
+        id: "b",
+        type: "point",
+        point: [1, 1, 1],
+        description: "skip",
+        props: [3],
+      },
+    ],
+    annotationQuery: "keep |score -type -x",
+  });
+  try {
+    const { layer } = managedLayer;
+    if (!(layer instanceof AnnotationUserLayer)) {
+      throw new Error("Expected an annotation layer");
+    }
+    await expect.poll(() => layer.annotationStates.states.length).toBe(1);
+    const tab = new AnnotationTab(layer);
+    tab.element.style.height = "500px";
+    document.body.append(tab.element);
+    try {
+      const header = tab.element.querySelector(
+        ".neuroglancer-annotation-list-header",
+      )!;
+      const property = () =>
+        header.querySelector(".neuroglancer-property-list-column-sort-name")
+          ?.textContent;
+      const geometry = () =>
+        header.querySelector(".neuroglancer-annotation-type-header");
+      const row = () =>
+        tab.element.querySelector(
+          '.neuroglancer-annotation-list-entry[data-annotation-id="a"]',
+        );
+      const coordinates = () =>
+        Array.from(
+          header.querySelectorAll(
+            ".neuroglancer-annotations-view-dimension-name",
+          ),
+          (element) => element.textContent,
+        );
+      await expect.poll(property).toBe("score");
+      expect(geometry()).toBeNull();
+      expect(coordinates()).toEqual(["y", "z"]);
+      await expect.poll(row).not.toBeNull();
+      expect(row()!.querySelector(".neuroglancer-annotation-icon")).toBeNull();
+
+      const checkbox = (label: string) =>
+        tab.element.querySelector<HTMLInputElement>(
+          `input[aria-label="Show ${label} column"]`,
+        )!;
+      expect(checkbox("score").checked).toBe(true);
+      expect(checkbox("geometry type").checked).toBe(false);
+      checkbox("score").click();
+      checkbox("geometry type").click();
+      expect(property()).toBeUndefined();
+      expect(geometry()).not.toBeNull();
+      expect(layer.toJSON()["annotationQuery"]).toBe("-global:x keep");
+      await expect
+        .poll(() => row()?.querySelector(".neuroglancer-annotation-icon"))
+        .toBeTruthy();
+      await expect
+        .poll(
+          () => layer.annotationStates.states[0].filteredAnnotationIds.value,
+        )
+        .toEqual(new Set(["a"]));
+
+      layer.annotationQuery.value = "keep";
+      await expect.poll(coordinates).toEqual(["x", "y", "z"]);
+      expect(property()).toBeUndefined();
+
+      const sortedIds = () =>
+        layer.annotationListOrder?.map(({ annotation }) => annotation.id);
+      layer.annotationQuery.value = ">score";
+      await expect.poll(sortedIds).toEqual(["b", "a"]);
+      expect(property()).toBe("score");
+      const scoreHeader = header.querySelector<HTMLElement>(
+        ".neuroglancer-property-list-column-sort",
+      )!;
+      expect(scoreHeader.title).toBe("Sort by score in ascending order");
+      scoreHeader.click();
+      expect(layer.toJSON()["annotationQuery"]).toBe("<score");
+      expect(sortedIds()).toEqual(["a", "b"]);
+      scoreHeader.click();
+      expect(layer.toJSON()["annotationQuery"]).toBe(">score");
+      expect(sortedIds()).toEqual(["b", "a"]);
+      scoreHeader.click();
+      expect(layer.toJSON()["annotationQuery"]).toBe("<score");
+
+      header
+        .querySelector<HTMLElement>(".neuroglancer-annotations-view-dimension")!
+        .click();
+      expect(layer.toJSON()["annotationQuery"]).toBe("<x |score");
+      expect(property()).toBe("score");
+
+      layer.annotationQuery.value = ">score -score";
+      await expect.poll(sortedIds).toEqual(["b", "a"]);
+      expect(property()).toBeUndefined();
+    } finally {
+      tab.element.remove();
+      tab.dispose();
+    }
+  } finally {
+    managedLayer.dispose();
+    viewer.dispose();
+  }
+});
+
+test("annotation state drops removed options", () => {
+  const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   const layer = makeLayer(viewer.layerSpecification, "annotations", {
     type: "annotation",
-    ...visibility,
     annotationListDescriptionsVisible: false,
     listLoadedAnnotations: true,
   });
   try {
     const saved = layer.layer!.toJSON();
-    expect(saved).toMatchObject(visibility);
     expect(saved).not.toHaveProperty("annotationListDescriptionsVisible");
     expect(saved).not.toHaveProperty("listLoadedAnnotations");
   } finally {
