@@ -80,5 +80,7 @@ export function measureElementClone(element: HTMLElement) {
   const clone = element.cloneNode(/*deep=*/ true) as HTMLElement;
   clone.style.position = "absolute";
   document.body.appendChild(clone);
-  return clone.getBoundingClientRect();
+  const bounds = clone.getBoundingClientRect();
+  clone.remove();
+  return bounds;
 }

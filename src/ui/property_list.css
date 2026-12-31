@@ -1,0 +1,222 @@
+.neuroglancer-property-list-header {
+  background-color: #666;
+  color: white;
+  font: 10pt sans-serif;
+}
+
+.neuroglancer-property-list-header-label {
+  cursor: pointer;
+}
+
+.neuroglancer-property-list-column-sort {
+  display: inline-flex;
+  align-items: center;
+  font: 10pt monospace;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.neuroglancer-property-list-column-sort-name {
+  color: rgba(255, 255, 255, 0.6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.neuroglancer-property-list-header-sort {
+  visibility: hidden;
+  margin-left: 2px;
+  flex-shrink: 0;
+  color: white;
+  font-size: 1em;
+  line-height: 1;
+}
+
+.neuroglancer-property-list-header-label:hover
+  .neuroglancer-property-list-header-sort,
+.neuroglancer-property-list-header-label:focus-visible
+  .neuroglancer-property-list-header-sort,
+.neuroglancer-property-list-header-sort[data-active="true"] {
+  visibility: visible;
+}
+
+.neuroglancer-property-list-header-sort[data-active="true"] {
+  color: white;
+}
+
+.neuroglancer-property-list-query {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px;
+  border: 2px solid #333;
+  outline: 0;
+  background-color: #151515;
+  color: white;
+  font-family: monospace;
+  font-size: medium;
+}
+
+.neuroglancer-property-list-query-container {
+  padding: 3px 4px;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.neuroglancer-property-list-query:focus {
+  border-color: #4e9ac0;
+}
+
+.neuroglancer-property-list-query::placeholder {
+  color: #aaa;
+}
+
+.neuroglancer-property-list-query-errors {
+  margin: 0;
+  padding: 0 0 0 3px;
+  list-style: none;
+  background-color: #333;
+  color: #ff8585;
+  overflow-wrap: anywhere;
+}
+
+.neuroglancer-property-list-filter[data-expanded="true"]:not(
+    [data-hidden="true"]
+  ),
+.neuroglancer-property-list-matches:not(.neuroglancer-accordion-item),
+.neuroglancer-property-list-matches[data-expanded="true"]:not(
+    [data-hidden="true"]
+  ) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  max-height: max-content;
+}
+
+.neuroglancer-property-list-filter > .neuroglancer-accordion-body,
+.neuroglancer-property-list-matches > .neuroglancer-accordion-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.neuroglancer-property-list-filter .neuroglancer-property-list-query-container {
+  flex-shrink: 0;
+}
+
+.neuroglancer-property-list-filter-results {
+  min-height: 0;
+  overflow: auto;
+}
+
+.neuroglancer-property-list-statistics {
+  max-height: 30%;
+  flex-shrink: 0;
+  overflow: auto;
+}
+
+.neuroglancer-property-list-filter-results
+  .neuroglancer-property-list-statistics {
+  max-height: none;
+  overflow: visible;
+}
+
+.neuroglancer-property-list-statistics:not(:empty) {
+  padding-top: 3px;
+}
+
+.neuroglancer-property-list-statistics-separator {
+  height: 3px;
+  flex-shrink: 0;
+  border-bottom: 1px solid white;
+  background-color: #333;
+}
+
+.neuroglancer-property-list-statistics-count {
+  padding-inline: 4px;
+}
+
+.neuroglancer-property-list-summary-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.neuroglancer-property-list-status {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: #333;
+}
+
+.neuroglancer-property-list-status-message {
+  min-width: 0;
+  overflow: hidden;
+  padding-block: 1px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.neuroglancer-property-summary-property[data-filtered="true"]
+  > .neuroglancer-property-summary-header
+  > .neuroglancer-property-summary-name {
+  color: yellow;
+}
+
+.neuroglancer-property-summary-header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+summary.neuroglancer-property-summary-header {
+  cursor: pointer;
+  list-style: none;
+}
+
+.neuroglancer-property-list-summary-group > summary:hover,
+summary.neuroglancer-property-summary-header:hover {
+  background-color: #222;
+}
+
+.neuroglancer-property-summary-header::-webkit-details-marker {
+  display: none;
+}
+
+summary.neuroglancer-property-summary-header::after {
+  content: "\25b8";
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+details[open] > summary.neuroglancer-property-summary-header::after {
+  transform: rotate(90deg);
+}
+
+.neuroglancer-property-summary-header > .neuroglancer-property-summary-column {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.neuroglancer-property-summary-header
+  > .neuroglancer-property-summary-column:not(
+    .neuroglancer-property-summary-column
+      + .neuroglancer-property-summary-column
+  ) {
+  margin-left: auto;
+}
+
+summary.neuroglancer-property-summary-header:has(
+    .neuroglancer-property-summary-column
+  )::after {
+  margin-left: 0;
+}
+.neuroglancer-property-summary-description {
+  color: #aaa;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+details > .neuroglancer-property-summary-description {
+  margin: 4px 8px;
+}

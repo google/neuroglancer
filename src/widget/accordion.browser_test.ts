@@ -23,6 +23,7 @@ import {
 } from "#src/widget/accordion.js";
 import { VirtualList } from "#src/widget/virtual_list.js";
 import "#src/ui/annotations.css";
+import "#src/ui/property_list.css";
 import "#src/widget/icon.css";
 
 function makeAccordionOptions(): AccordionOptions {
@@ -195,6 +196,9 @@ describe("accordion", () => {
     controls.textContent = "Annotation controls";
     tab.appendChild(controls, "second");
     tab.appendChild(list.element, "second");
+    tab.sections[1].container.classList.add(
+      "neuroglancer-property-list-matches",
+    );
     annotationTab.appendChild(tab.element);
     stack.appendChild(annotationTab);
     panel.appendChild(stack);

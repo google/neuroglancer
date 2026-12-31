@@ -111,6 +111,13 @@ import { Tab } from "#src/widget/tab_view.js";
 const POINTS_JSON_KEY = "points";
 const ANNOTATIONS_JSON_KEY = "annotations";
 const ANNOTATION_PROPERTIES_JSON_KEY = "annotationProperties";
+const ANNOTATION_QUERY_KEY = "annotationQuery";
+const ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY =
+  "annotationListExpandedProperties";
+const ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY =
+  "annotationListHideDerivedProperties";
+const ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY =
+  "annotationListShowUnavailableOptions";
 const ANNOTATION_RELATIONSHIPS_JSON_KEY = "annotationRelationships";
 const CROSS_SECTION_RENDER_SCALE_JSON_KEY = "crossSectionAnnotationSpacing";
 const PROJECTION_RENDER_SCALE_JSON_KEY = "projectionAnnotationSpacing";
@@ -538,6 +545,24 @@ export class AnnotationUserLayer extends Base {
     this.annotationDisplayState.shaderControls.restoreState(
       specification[SHADER_CONTROLS_JSON_KEY],
     );
+    this.annotationListHideDerivedProperties.restoreState(
+      specification[ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY],
+    );
+    this.annotationListShowUnavailableOptions.restoreState(
+      specification[ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY],
+    );
+    this.annotationListExpandedProperties.value =
+      verifyOptionalObjectProperty(
+        specification,
+        ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY,
+        verifyStringArray,
+      ) ?? [];
+    const queryText = verifyOptionalObjectProperty(
+      specification,
+      ANNOTATION_QUERY_KEY,
+      verifyString,
+    );
+    this.annotationQuery.value = queryText ?? "";
   }
 
   getLegacyDataSourceSpecifications(
@@ -734,6 +759,7 @@ export class AnnotationUserLayer extends Base {
       new DependentViewWidget(
         hasChunkedSource,
         (hasChunkedSource, parent, refCounted) => {
+          tab.setSectionHidden(SPACING_SECTION_JSON_KEY, !hasChunkedSource);
           if (!hasChunkedSource) return;
           {
             const renderScaleWidget = refCounted.registerDisposer(
@@ -816,6 +842,18 @@ export class AnnotationUserLayer extends Base {
     x[SHADER_CONTROLS_JSON_KEY] =
       this.annotationDisplayState.shaderControls.toJSON();
     Object.assign(x, this.linkedSegmentationLayers.toJSON());
+    x[ANNOTATION_LIST_HIDE_DERIVED_PROPERTIES_KEY] =
+      this.annotationListHideDerivedProperties.toJSON();
+    x[ANNOTATION_LIST_SHOW_UNAVAILABLE_OPTIONS_KEY] =
+      this.annotationListShowUnavailableOptions.toJSON();
+    const expandedProperties = this.annotationListExpandedProperties.value;
+    if (expandedProperties.length > 0) {
+      x[ANNOTATION_LIST_EXPANDED_PROPERTIES_KEY] = expandedProperties;
+    }
+    const queryText = this.annotationQuery.value;
+    if (queryText !== "") {
+      x[ANNOTATION_QUERY_KEY] = queryText;
+    }
     return x;
   }
 
