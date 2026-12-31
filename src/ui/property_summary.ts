@@ -117,6 +117,7 @@ export interface NumericalPropertiesSummaryOptions {
     property: NumericalSummaryProperty,
   ) => PropertyColumnControl[];
   retainUnavailableProperties?: boolean;
+  preserveFilterBounds?: boolean;
   isPropertyExpanded?: (id: string) => boolean;
   onPropertyToggle?: (id: string, open: boolean) => void;
 }
@@ -456,6 +457,28 @@ export class NumericalPropertiesSummary extends RefCounted {
     if (queryResult === undefined) return;
     if (queryResult.indices === undefined) return;
     const { query } = queryResult;
+    if (this.options.preserveFilterBounds) {
+      if (this.pendingFilterBounds.size === 0) return;
+      const constraints = new Map(
+        query.numericalConstraints.map(({ fieldId, bounds }) => [
+          fieldId,
+          bounds,
+        ]),
+      );
+      for (const [fieldId, bounds] of this.pendingFilterBounds) {
+        if (bounds === undefined) constraints.delete(fieldId);
+        else constraints.set(fieldId, bounds);
+      }
+      this.pendingFilterBounds.clear();
+      this.setQuery({
+        ...query,
+        numericalConstraints: Array.from(constraints, ([fieldId, bounds]) => ({
+          fieldId,
+          bounds,
+        })),
+      });
+      return;
+    }
     const numericalConstraints: NumericalPropertyConstraint[] = [];
     const constraintBounds = this.bounds.range.value;
     const { properties } = this;
@@ -467,6 +490,8 @@ export class NumericalPropertiesSummary extends RefCounted {
     }
     this.setQuery({ ...query, numericalConstraints });
   }
+
+  private pendingFilterBounds = new Map<string, DataTypeInterval | undefined>();
 
   private getBounds(propertyIndex: number) {
     const { bounds } = this;
@@ -489,6 +514,18 @@ export class NumericalPropertiesSummary extends RefCounted {
       this.bounds.window.changed.dispatch();
     }
     if (!dataTypeIntervalEqual(newRange, oldValue.range)) {
+      if (this.options.preserveFilterBounds) {
+        const current = this.pendingFilterBounds.has(property.id)
+          ? this.pendingFilterBounds.get(property.id)
+          : this.queryResult.value?.query.numericalConstraints.find(
+              ({ fieldId }) => fieldId === property.id,
+            )?.bounds;
+        const bounds = current ?? [-Infinity, Infinity];
+        this.pendingFilterBounds.set(property.id, [
+          newRange[0] === oldValue.range[0] ? bounds[0] : newRange[0],
+          newRange[1] === oldValue.range[1] ? bounds[1] : newRange[1],
+        ] as DataTypeInterval);
+      }
       this.bounds.range.value[propertyIndex] = newRange;
       this.bounds.range.changed.dispatch();
     }
@@ -546,7 +583,12 @@ export class NumericalPropertiesSummary extends RefCounted {
           (p) => p.id === constraint.fieldId,
         );
         if (propertyIndex !== -1) {
-          constraintBounds[propertyIndex] = constraint.bounds;
+          constraintBounds[propertyIndex] = this.options.preserveFilterBounds
+            ? getClampedInterval(
+                numericalProperties[propertyIndex].bounds,
+                constraint.bounds,
+              )
+            : constraint.bounds;
         }
       }
     }
@@ -619,6 +661,10 @@ export class NumericalPropertiesSummary extends RefCounted {
         ...this.getBounds(propertyIndex),
         range: property.bounds,
       });
+      if (this.options.preserveFilterBounds) {
+        this.pendingFilterBounds.set(property.id, undefined);
+        this.debouncedSetQuery();
+      }
     });
     const columnControls =
       this.options.getColumnControls?.(property) ??
@@ -788,10 +834,14 @@ export class NumericalPropertiesSummary extends RefCounted {
     const prevConstraintBounds = summary.bounds.range;
     const constraintBounds = this.bounds.range.value[propertyIndex]!;
     const { property } = summary;
-    summary.resetButton.hidden = dataTypeIntervalEqual(
-      property.bounds,
-      constraintBounds,
-    );
+    const query = this.queryResult.value?.query;
+    const filtered =
+      query?.numericalConstraints.some(
+        (constraint) => constraint.fieldId === property.id,
+      ) ?? false;
+    summary.resetButton.hidden = this.options.preserveFilterBounds
+      ? !filtered
+      : dataTypeIntervalEqual(property.bounds, constraintBounds);
     const nextDisplayUnit =
       property.baseUnit === undefined
         ? undefined
@@ -817,12 +867,7 @@ export class NumericalPropertiesSummary extends RefCounted {
         input.disabled = !applicable;
       }
     }
-    const query = this.queryResult.value?.query;
-    summary.element.dataset.filtered = String(
-      query?.numericalConstraints.some(
-        (constraint) => constraint.fieldId === property.id,
-      ) ?? false,
-    );
+    summary.element.dataset.filtered = String(filtered);
     summary.updateColumnCheckboxes();
     if (
       summary.propertyHistogram === propertyHistogram &&
@@ -844,7 +889,10 @@ export class NumericalPropertiesSummary extends RefCounted {
     const constraintEndX = computeInvlerp(windowBounds, constraintBounds[1]);
     rect.setAttribute("x", `${constraintStartX}`);
     rect.setAttribute("y", "0");
-    rect.setAttribute("width", `${constraintEndX - constraintStartX}`);
+    rect.setAttribute(
+      "width",
+      `${Math.max(0, constraintEndX - constraintStartX)}`,
+    );
     rect.setAttribute("height", "1");
     rect.setAttribute("fill", "#4f4f4f");
     plotElement.appendChild(rect);

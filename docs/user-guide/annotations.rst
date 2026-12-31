@@ -264,6 +264,9 @@ to exclude an option.
 Coordinate filters match annotations whose extent along the filtered axis
 overlaps the requested range, even if their midpoint is outside that range.
 An annotation query can filter on up to 32 distinct numeric fields.
+Numeric limits do not change as annotations are added or removed. For
+example, ``score>=0`` has no upper limit, and a valid query that matches
+no annotations shows an empty list.
 If the query is invalid, an error appears below the input and the list
 is shown without applying the text query.
 A saved annotation filter also applies to the 2D and 3D views when the

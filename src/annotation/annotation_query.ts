@@ -49,7 +49,11 @@ import { DataType } from "#src/util/data_type.js";
 import type { DataTypeInterval } from "#src/util/lerp.js";
 import { defaultDataTypeRange } from "#src/util/lerp.js";
 import { computePropertyHistogram } from "#src/util/property_histogram.js";
-import { formatValueWithUnit, pickDisplayUnit } from "#src/util/si_units.js";
+import {
+  formatValueWithUnit,
+  parseValueWithUnit,
+  pickDisplayUnit,
+} from "#src/util/si_units.js";
 
 // ============================================================================
 // Schema types
@@ -388,6 +392,7 @@ export function parseAnnotationQuery(
   columnFields.set("type", ["type"]);
   const result = resolvePropertyQuery(queryText, {
     createQuery: emptyQuery,
+    unboundedNumericalConstraints: true,
     isCategoricalAssignmentField: (field) =>
       allEnumIds.has(field.toLowerCase()) ||
       allBoolIds.has(field.toLowerCase()),
@@ -587,11 +592,22 @@ export function unparseAnnotationQuery(
       baseUnit === undefined || sb === undefined
         ? undefined
         : pickDisplayUnit(sb, baseUnit);
-    const formatValue = (value: number) =>
-      displayUnit === undefined
-        ? `${value}`
-        : formatValueWithUnit(value, displayUnit);
-    if (sb === undefined || lo > sb[0]) {
+    const formatValue = (value: number) => {
+      if (displayUnit === undefined || baseUnit === undefined)
+        return `${value}`;
+      const formatted = formatValueWithUnit(value, displayUnit);
+      return parseValueWithUnit(formatted, baseUnit) === value
+        ? formatted
+        : `${value}`;
+    };
+    if (lo === Infinity || hi === -Infinity) {
+      clauses.push(
+        { type: "comparison", field: c.fieldId, operator: ">=", value: "1" },
+        { type: "comparison", field: c.fieldId, operator: "<=", value: "0" },
+      );
+      continue;
+    }
+    if (lo !== -Infinity) {
       clauses.push({
         type: "comparison",
         field: c.fieldId,
@@ -599,7 +615,7 @@ export function unparseAnnotationQuery(
         value: formatValue(lo),
       });
     }
-    if (sb === undefined || hi < sb[1]) {
+    if (hi !== Infinity) {
       clauses.push({
         type: "comparison",
         field: c.fieldId,
@@ -733,6 +749,7 @@ export function executeAnnotationQuery(
     for (let ci = 0; ci < numConstraints; ++ci) {
       const { fieldId, bounds } = numericalConstraints[ci];
       const [lo, hi] = bounds as [number, number];
+      if (lo > hi) continue;
       const bit = 2 ** ci;
       const isCoord = coordFieldIds?.has(fieldId) ?? false;
       for (let j = 0; j < indices.length; ++j) {

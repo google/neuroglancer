@@ -697,7 +697,7 @@ test("annotation column directives override defaults and stay in sync with check
         props: [3],
       },
     ],
-    annotationQuery: "keep |score -type -x",
+    annotationQuery: "keep |score score>=0 -type -x",
   });
   try {
     const { layer } = managedLayer;
@@ -733,6 +733,14 @@ test("annotation column directives override defaults and stay in sync with check
       expect(coordinates()).toEqual(["y", "z"]);
       await expect.poll(row).not.toBeNull();
       expect(row()!.querySelector(".neuroglancer-annotation-icon")).toBeNull();
+      const scoreRange = () =>
+        Array.from(
+          tab.element.querySelectorAll<HTMLInputElement>(
+            '[data-property-id="score"] .neuroglancer-segment-query-result-numerical-plot-range-bound',
+          ),
+          (input) => input.value,
+        );
+      await expect.poll(scoreRange).toEqual(["2", "3"]);
 
       const checkbox = (label: string) =>
         tab.element.querySelector<HTMLInputElement>(
@@ -744,7 +752,9 @@ test("annotation column directives override defaults and stay in sync with check
       checkbox("geometry type").click();
       expect(property()).toBeUndefined();
       expect(geometry()).not.toBeNull();
-      expect(layer.toJSON()["annotationQuery"]).toBe("-global:x keep");
+      expect(layer.toJSON()["annotationQuery"]).toMatch(
+        /^-global:x keep\s+score>=0$/,
+      );
       await expect
         .poll(() => row()?.querySelector(".neuroglancer-annotation-icon"))
         .toBeTruthy();
@@ -753,6 +763,15 @@ test("annotation column directives override defaults and stay in sync with check
           () => layer.annotationStates.states[0].filteredAnnotationIds.value,
         )
         .toEqual(new Set(["a"]));
+
+      const upperBound = tab.element.querySelector<HTMLInputElement>(
+        '[data-property-id="score"] input[title="Upper bound range"]',
+      )!;
+      upperBound.value = "2";
+      upperBound.dispatchEvent(new Event("change"));
+      await expect
+        .poll(() => layer.annotationQuery.value)
+        .toBe("-global:x score>=0 score<=2 keep");
 
       layer.annotationQuery.value = "keep";
       await expect.poll(coordinates).toEqual(["x", "y", "z"]);
@@ -785,6 +804,28 @@ test("annotation column directives override defaults and stay in sync with check
       layer.annotationQuery.value = ">score -score";
       await expect.poll(sortedIds).toEqual(["b", "a"]);
       expect(property()).toBeUndefined();
+
+      layer.annotationQuery.value = "score>=10";
+      await expect.poll(sortedIds).toEqual([]);
+      expect(
+        tab.element
+          .querySelector(".neuroglancer-property-list-query")
+          ?.getAttribute("aria-invalid"),
+      ).toBe("false");
+      await expect
+        .poll(
+          () => layer.annotationStates.states[0].filteredAnnotationIds.value,
+        )
+        .toEqual(new Set());
+      const source = layer.localAnnotations!;
+      const reference = source.getReference("a");
+      try {
+        source.update(reference, { ...reference.value!, properties: [12] });
+        await expect.poll(sortedIds).toEqual(["a"]);
+        expect(layer.annotationQuery.value).toBe("score>=10");
+      } finally {
+        reference.dispose();
+      }
     } finally {
       tab.element.remove();
       tab.dispose();

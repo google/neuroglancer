@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { DataType } from "#src/util/data_type.js";
+import { DataType } from "#src/util/data_type.js";
 import type { DataTypeInterval } from "#src/util/lerp.js";
 import {
   clampToInterval,
@@ -156,6 +156,7 @@ export interface PropertyQueryDomainResolver<
   defaultSort: ResolvedPropertyQuerySort;
   regexpFlags?: string;
   regexpTrailingSlashIsLiteral?: boolean;
+  unboundedNumericalConstraints?: boolean;
   textUnavailableError?: string;
   duplicateSortMessage?: (
     clause: PropertyQuerySortClause,
@@ -288,6 +289,7 @@ function applyNumericalComparison(
   constraints: ResolvedPropertyQueryNumericalConstraint[],
   field: PropertyQueryNumericField,
   clause: PropertyQueryComparisonClause,
+  unbounded = false,
 ): PropertyQuerySyntaxError | undefined {
   let value: number;
   try {
@@ -298,7 +300,14 @@ function applyNumericalComparison(
     if (parsedValue === undefined) {
       throw new Error(`Invalid value: ${JSON.stringify(clause.value)}`);
     }
-    value = parseDataTypeValue(field.dataType, `${parsedValue}`) as number;
+    if (unbounded) {
+      value = Number(parsedValue);
+      if (!Number.isFinite(value)) {
+        throw new Error(`Invalid value: ${JSON.stringify(clause.value)}`);
+      }
+    } else {
+      value = parseDataTypeValue(field.dataType, `${parsedValue}`) as number;
+    }
   } catch (error) {
     return {
       begin: clause.begin + clause.field.length + clause.operator.length,
@@ -308,16 +317,26 @@ function applyNumericalComparison(
   }
   let constraint = constraints.find((x) => x.fieldId === field.fieldId);
   if (constraint === undefined) {
-    constraint = { fieldId: field.fieldId, bounds: field.bounds };
+    constraint = {
+      fieldId: field.fieldId,
+      bounds: unbounded ? [-Infinity, Infinity] : field.bounds,
+    };
     constraints.push(constraint);
   }
-  const originalMin = clampToInterval(field.bounds, constraint.bounds[0]);
-  const originalMax = clampToInterval(field.bounds, constraint.bounds[1]);
+  const [originalMin, originalMax] = unbounded
+    ? constraint.bounds
+    : [
+        clampToInterval(field.bounds, constraint.bounds[0]),
+        clampToInterval(field.bounds, constraint.bounds[1]),
+      ];
   let newMin = originalMin;
   let newMax = originalMax;
   switch (clause.operator) {
     case "<":
-      newMax = dataTypeValueNextAfter(field.dataType, value, -1);
+      newMax =
+        unbounded && field.dataType !== DataType.FLOAT32
+          ? Math.ceil(value) - 1
+          : dataTypeValueNextAfter(field.dataType, value, -1);
       break;
     case "<=":
       newMax = value;
@@ -329,12 +348,15 @@ function applyNumericalComparison(
       newMin = value;
       break;
     case ">":
-      newMin = dataTypeValueNextAfter(field.dataType, value, +1);
+      newMin =
+        unbounded && field.dataType !== DataType.FLOAT32
+          ? Math.floor(value) + 1
+          : dataTypeValueNextAfter(field.dataType, value, +1);
       break;
   }
   newMin = dataTypeCompare(originalMin, newMin) > 0 ? originalMin : newMin;
   newMax = dataTypeCompare(originalMax, newMax) < 0 ? originalMax : newMax;
-  if (dataTypeCompare(newMin, newMax) > 0) {
+  if (!unbounded && dataTypeCompare(newMin, newMax) > 0) {
     return {
       begin: clause.begin,
       end: clause.end,
@@ -409,6 +431,7 @@ export function resolvePropertyQuery<Query extends ResolvedPropertyQueryBase>(
           query.numericalConstraints,
           resolution.value,
           clause,
+          resolver.unboundedNumericalConstraints,
         );
         if (error !== undefined) errors.push(error);
       }

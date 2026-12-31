@@ -258,6 +258,34 @@ describe("parseAnnotationQuery", () => {
     expect(q.numericalConstraints[0].bounds).toEqual([5, 5]);
   });
 
+  it("keeps one-sided filters unbounded and serializes endpoints at display bounds", () => {
+    const q = parseAnnotationQuery(schema, "score>=0");
+    if ("errors" in q) throw new Error("Expected a valid annotation query");
+    expect(q.numericalConstraints).toEqual([
+      { fieldId: "score", bounds: [0, Infinity] },
+    ]);
+    expect(unparseAnnotationQuery(q, new Map([["score", [0, 2]]]))).toBe(
+      "score>=0",
+    );
+    expect(
+      Array.from(
+        executeAnnotationQuery(makeItems([{ score: -1 }, { score: 3 }]), q)
+          .indices!,
+      ),
+    ).toEqual([1]);
+  });
+
+  it.each(["score>=10", "score>=10 score<=0"])(
+    "returns zero matches for %s",
+    (text) => {
+      const q = parseAnnotationQuery(schema, text);
+      if ("errors" in q) throw new Error("Expected a valid annotation query");
+      expect(executeAnnotationQuery(makeItems([{ score: 1 }]), q).count).toBe(
+        0,
+      );
+    },
+  );
+
   it("parses numeric range: two constraints on same field", () => {
     const q = parseAnnotationQuery(schema, "score>=0.2 score<=0.9") as any;
     expect(q.numericalConstraints[0].fieldId).toBe("score");
@@ -329,11 +357,6 @@ describe("parseAnnotationQuery", () => {
 
   it("returns error for unknown enum property", () => {
     const result = parseAnnotationQuery(schema, "nonexistent=val");
-    expect("errors" in result).toBe(true);
-  });
-
-  it("returns error for impossible constraint", () => {
-    const result = parseAnnotationQuery(schema, "score>=0.9 score<=0.1");
     expect("errors" in result).toBe(true);
   });
 });

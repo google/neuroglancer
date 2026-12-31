@@ -123,6 +123,10 @@ import {
   createPropertyListStatisticsShell,
   type PropertyListSortDirection,
 } from "#src/ui/property_list.js";
+import {
+  parsePropertyQuerySyntax,
+  serializePropertyQueryClauses,
+} from "#src/ui/property_query.js";
 import type {
   IncludeExcludeChip,
   IncludeExcludeChipGroup,
@@ -517,7 +521,7 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
       }
     }
     if (!Number.isFinite(min) || !Number.isFinite(max)) return undefined;
-    return (prop.bounds = [min, max]);
+    return [min, max] as [number, number];
   });
   const schemaKey = [
     ...Array.from(specs.values(), (s) => `${s.identifier}:${s.type}`),
@@ -1415,15 +1419,39 @@ export class AnnotationLayerView extends AccordionTab {
     visible: boolean,
     defaultVisible: boolean,
   ) {
-    const query = this.annotationQueryResult.value?.query;
-    const includeColumns =
-      query?.includeColumns.filter((id) => id !== columnId) ?? [];
-    const excludeColumns =
-      query?.excludeColumns.filter((id) => id !== columnId) ?? [];
+    const text = this.layer.annotationQuery.value;
+    const { schema, coordinateColumns } =
+      this.layer.getAnnotationListQueryData();
+    const query = parseAnnotationQuery(schema, text, coordinateColumns);
+    if ("errors" in query) {
+      this.forceUpdateView();
+      return;
+    }
+    const includeColumns = query.includeColumns.filter((id) => id !== columnId);
+    const excludeColumns = query.excludeColumns.filter((id) => id !== columnId);
     if (visible !== defaultVisible) {
       (visible ? includeColumns : excludeColumns).push(columnId);
     }
-    this.writeCurrentStateToQueryText({ includeColumns, excludeColumns });
+    const columns = serializePropertyQueryClauses([
+      ...includeColumns.map((field) => ({ type: "column" as const, field })),
+      ...excludeColumns.map((field) => ({
+        type: "column" as const,
+        field,
+        exclude: true,
+      })),
+    ]);
+    const { clauses } = parsePropertyQuerySyntax(text, undefined, true);
+    let rest = "";
+    let start = 0;
+    for (const clause of clauses) {
+      if (clause.type !== "column") continue;
+      rest += text.slice(start, clause.begin);
+      start = clause.end;
+    }
+    rest += text.slice(start);
+    this.layer.annotationQuery.value = [columns, rest.trim()]
+      .filter(Boolean)
+      .join(" ");
     this.forceUpdateView();
   }
 
@@ -1603,6 +1631,7 @@ export class AnnotationLayerView extends AccordionTab {
             property.columnToggleable !== false,
           ),
         retainUnavailableProperties: true,
+        preserveFilterBounds: true,
         isPropertyExpanded: (id) =>
           this.layer.annotationListExpandedProperties.value.includes(id),
         onPropertyToggle: (id, open) => {
@@ -1700,8 +1729,8 @@ export class AnnotationLayerView extends AccordionTab {
       ...overrides,
     };
     const schemaBoundsMap = new Map(
-      this.annotationQuerySchema.numericProps.map((p) => [
-        p.identifier,
+      (this.numericalDataSource?.properties ?? []).map((p) => [
+        p.id,
         p.bounds as [number, number],
       ]),
     );
