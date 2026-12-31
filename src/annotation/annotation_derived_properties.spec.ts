@@ -103,15 +103,12 @@ function point(coords: number[]): Annotation {
   } as Annotation;
 }
 
-function analyze(
-  annotations: Annotation[],
-  space: CoordinateSpace,
-): ReturnType<typeof analyzeDerivedProperties> {
+function analyze(annotations: Annotation[], space: CoordinateSpace) {
   const rank = space.rank;
   const transform = identityTransform(rank);
   return analyzeDerivedProperties({
     annotations: annotations.map((annotation) => ({
-      id: annotation.id,
+      key: annotation.id,
       annotation,
       chunkTransform: transform,
     })),
@@ -128,7 +125,7 @@ const valueOf = (
   r: ReturnType<typeof analyzeDerivedProperties>,
   id: string,
   prop: string,
-) => r.valuesByAnnotationId.get(id)?.get(prop);
+) => r.valuesByKey.get(id)?.get(prop);
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -195,14 +192,14 @@ describe("analyzeDerivedProperties", () => {
   it("computes box volume (3D) and area (2D) by active-dim count", () => {
     const r3 = analyze([box([0, 0, 0], [2, 3, 4])], meters3());
     expect(schemaIds(r3).has("volume")).toBe(true);
-    const b3 = [...r3.valuesByAnnotationId.keys()][0];
+    const b3 = [...r3.valuesByKey.keys()][0];
     expect(valueOf(r3, b3, "volume")).toBeCloseTo(24, 5);
 
     // Only x and y vary → 2 active spatial dims → "area".
     const r2 = analyze([box([0, 0, 0], [2, 3, 0])], meters3());
     expect(schemaIds(r2).has("area")).toBe(true);
     expect(schemaIds(r2).has("volume")).toBe(false);
-    const b2 = [...r2.valuesByAnnotationId.keys()][0];
+    const b2 = [...r2.valuesByKey.keys()][0];
     expect(valueOf(r2, b2, "area")).toBeCloseTo(6, 5);
   });
 

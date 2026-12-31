@@ -380,9 +380,9 @@ const REGISTRY: DescriptorBuilder[] = [
 // Set-wide analysis
 // ============================================================================
 
-export interface DerivedAnalysisInput {
+export interface DerivedAnalysisInput<Key> {
   annotations: Array<{
-    id: string;
+    key: Key;
     annotation: Annotation;
     chunkTransform: ChunkTransformParameters;
   }>;
@@ -392,11 +392,11 @@ export interface DerivedAnalysisInput {
   localDimensionIndices: readonly number[];
 }
 
-export interface DerivedAnalysisResult {
+export interface DerivedAnalysisResult<Key = unknown> {
   /** Relevant derived properties, with `baseUnit` metadata, for the query schema. */
   schemas: AnnotationNumericPropSchema[];
-  /** Per-annotation derived values (NaN where the property does not apply). */
-  valuesByAnnotationId: Map<string, Map<string, number>>;
+  /** Values by caller-provided row identity, not by source-local annotation ID. */
+  valuesByKey: ReadonlyMap<Key, Map<string, number>>;
   /** Recompute derived values for a single annotation (e.g. for selection panel). */
   computeForAnnotation: (
     annotation: Annotation,
@@ -429,9 +429,9 @@ function computeDescriptorValues(
   return out;
 }
 
-export function analyzeDerivedProperties(
-  input: DerivedAnalysisInput,
-): DerivedAnalysisResult {
+export function analyzeDerivedProperties<Key>(
+  input: DerivedAnalysisInput<Key>,
+): DerivedAnalysisResult<Key> {
   const {
     annotations,
     globalCoordinateSpace,
@@ -464,9 +464,9 @@ export function analyzeDerivedProperties(
         "dimensions in the Source tab to enable these properties."
       : undefined;
 
-  const empty: DerivedAnalysisResult = {
+  const empty: DerivedAnalysisResult<Key> = {
     schemas: [],
-    valuesByAnnotationId: new Map(),
+    valuesByKey: new Map(),
     computeForAnnotation: () => new Map(),
     warning,
   };
@@ -476,14 +476,14 @@ export function analyzeDerivedProperties(
   // accumulate per-dimension global min/max to determine "active" dimensions.
   const min = new Float64Array(candidateDims.length).fill(Infinity);
   const max = new Float64Array(candidateDims.length).fill(-Infinity);
-  const cached: Array<{ id: string; geom: PhysicalGeometry }> = [];
-  for (const { id, annotation, chunkTransform } of annotations) {
+  const cached: Array<{ key: Key; geom: PhysicalGeometry }> = [];
+  for (const { key, annotation, chunkTransform } of annotations) {
     const geom = extractPhysicalGeometry(
       annotation,
       chunkTransform,
       candidateDims,
     );
-    cached.push({ id, geom });
+    cached.push({ key, geom });
     for (const p of geom.points) {
       for (let i = 0; i < candidateDims.length; ++i) {
         const v = p[i];
@@ -536,7 +536,7 @@ export function analyzeDerivedProperties(
   const descriptors = REGISTRY.flatMap((build) => build(ctx));
 
   // Pass 2: compute every descriptor for every annotation.
-  const valuesByAnnotationId = new Map<string, Map<string, number>>();
+  const valuesByKey = new Map<Key, Map<string, number>>();
   // Track relevance: which ids have any nonzero finite value, and whether any
   // polyline is non-monotonic in time (for temporal delta relevance).
   const idHasNonZero = new Map<string, boolean>();
@@ -544,10 +544,10 @@ export function analyzeDerivedProperties(
   const idBounds = new Map<string, [number, number]>();
   let anyNonMonotonicPolyline = false;
 
-  for (const { id, geom: candidateGeom } of cached) {
+  for (const { key, geom: candidateGeom } of cached) {
     const geom = selectActive(candidateGeom);
     const values = computeDescriptorValues(descriptors, geom);
-    valuesByAnnotationId.set(id, values);
+    valuesByKey.set(key, values);
     for (const [pid, value] of values) {
       if (!Number.isFinite(value)) continue;
       idHasFinite.set(pid, true);
@@ -609,7 +609,7 @@ export function analyzeDerivedProperties(
   }
 
   // Prune non-surviving ids from the per-annotation value maps.
-  for (const values of valuesByAnnotationId.values()) {
+  for (const values of valuesByKey.values()) {
     for (const pid of values.keys()) {
       if (!survivingIds.has(pid)) values.delete(pid);
     }
@@ -632,7 +632,7 @@ export function analyzeDerivedProperties(
     return values;
   };
 
-  return { schemas, valuesByAnnotationId, computeForAnnotation, warning };
+  return { schemas, valuesByKey, computeForAnnotation, warning };
 }
 
 // ============================================================================

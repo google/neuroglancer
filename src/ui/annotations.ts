@@ -370,6 +370,12 @@ function getAnnotationDimensions(layer: AnnotationQueryLayer) {
   };
 }
 
+interface AnnotationQueryRow {
+  state: AnnotationLayerState;
+  annotation: Annotation;
+  chunkTransform: ChunkTransformParameters;
+}
+
 function getAnnotationQueryData(layer: AnnotationQueryLayer) {
   const dimensions = getAnnotationDimensions(layer);
   const {
@@ -387,11 +393,7 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
   const coordDimNames = [...globalNames, ...localNames];
   const specs = new Map<string, AnnotationPropertySpec>();
   const annotationsByState = new Map<AnnotationLayerState, Annotation[]>();
-  const rows: {
-    state: AnnotationLayerState;
-    annotation: Annotation;
-    chunkTransform: ChunkTransformParameters;
-  }[] = [];
+  const rows: AnnotationQueryRow[] = [];
   let isMutable = false;
   for (const state of layer.annotationStates.states) {
     const { source } = state;
@@ -416,11 +418,7 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
   }
   const derivedAnalysis = analyzeDerivedProperties({
     ...dimensions,
-    annotations: rows.map(({ annotation, chunkTransform }) => ({
-      id: annotation.id,
-      annotation,
-      chunkTransform,
-    })),
+    annotations: rows.map((row) => ({ ...row, key: row })),
   });
   const schema = buildAnnotationQuerySchema(
     Array.from(specs.values()),
@@ -433,7 +431,8 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
     derivedAnalysis.schemas,
   );
   const items = buildAnnotationQueryItems(
-    rows.map(({ state, annotation, chunkTransform }) => {
+    rows.map((row) => {
+      const { state, annotation, chunkTransform } = row;
       const { globalToRenderLayerDimensions, localToRenderLayerDimensions } =
         chunkTransform.modelTransform;
       const positions: Float32Array[] = [];
@@ -495,7 +494,7 @@ function getAnnotationQueryData(layer: AnnotationQueryLayer) {
         coordValues,
         coordBounds,
         annotationType: annotation.type,
-        derivedValues: derivedAnalysis.valuesByAnnotationId.get(annotation.id),
+        derivedValues: derivedAnalysis.valuesByKey.get(row),
       };
     }),
   );
@@ -568,10 +567,7 @@ export class AnnotationLayerView extends AccordionTab {
     source: this.virtualListSource,
     horizontalScroll: true,
   });
-  private listElements: {
-    state: AnnotationLayerState;
-    annotation: Annotation;
-  }[] = [];
+  private listElements: AnnotationQueryRow[] = [];
   private updated = false;
   private mutableControls = document.createElement("div");
   private navRow = document.createElement("div");
@@ -687,7 +683,9 @@ export class AnnotationLayerView extends AccordionTab {
     buildAnnotationQuerySchema([]);
   private annotationQuerySchemaKey = "";
   private coordFieldIds: ReadonlySet<string> = new Set();
-  private derivedAnalysis: DerivedAnalysisResult | undefined;
+  private derivedAnalysis:
+    | DerivedAnalysisResult<AnnotationQueryRow>
+    | undefined;
   private queryStatistics = createPropertyListStatisticsShell();
   private queryStatisticsElement = this.queryStatistics.count;
   private categoricalSummaryContainer = document.createElement("div");
@@ -1336,7 +1334,8 @@ export class AnnotationLayerView extends AccordionTab {
   }
 
   private render(index: number) {
-    const { annotation, state } = this.listElements[index];
+    const row = this.listElements[index];
+    const { annotation, state } = row;
     const {
       layer,
       gridTemplate,
@@ -1346,9 +1345,7 @@ export class AnnotationLayerView extends AccordionTab {
       numDimColumns,
     } = this;
     // Fill per-annotation derived values into the (shared) column descriptors.
-    const derivedValues = this.derivedAnalysis?.valuesByAnnotationId.get(
-      annotation.id,
-    );
+    const derivedValues = this.derivedAnalysis?.valuesByKey.get(row);
     const columns = shownColumns.map((c) =>
       c.baseUnit !== undefined
         ? { ...c, derivedValue: derivedValues?.get(c.identifier) }

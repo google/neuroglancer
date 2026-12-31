@@ -535,7 +535,7 @@ test("coordinate filters match geometry outside the range of annotation midpoint
   }
 });
 
-test("annotation list highlighting and viewport filtering scope IDs to their source", async () => {
+test("annotation highlighting, filtering, and measurements scope IDs to their source", async () => {
   const viewer = new Viewer(new DisplayContext(document.createElement("div")));
   viewer.coordinateSpace.restoreState({
     x: [1, "m"],
@@ -546,7 +546,13 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
     type: "annotation",
     source: "local://annotations",
     annotations: [
-      { id: "shared", type: "point", point: [0, 0, 0], description: "keep" },
+      {
+        id: "shared",
+        type: "axis_aligned_bounding_box",
+        pointA: [0, 0, 0],
+        pointB: [2, 2, 2],
+        description: "keep",
+      },
     ],
   });
   try {
@@ -560,8 +566,9 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
     otherSource
       .add({
         id: "shared",
-        type: AnnotationType.POINT,
-        point: Float32Array.of(1, 1, 1),
+        type: AnnotationType.AXIS_ALIGNED_BOUNDING_BOX,
+        pointA: Float32Array.of(1, 1, 1),
+        pointB: Float32Array.of(5, 3, 3),
         description: "reject",
         properties: [],
       })
@@ -581,9 +588,11 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
       layer.manager.chunkManager,
       otherState,
     );
-    const renderedPoints = (renderer: AnnotationLayer) => {
+    const renderedBoxes = (renderer: AnnotationLayer) => {
       renderer.updateBuffer();
-      return renderer.serializedAnnotations!.typeToIds[AnnotationType.POINT];
+      return renderer.serializedAnnotations!.typeToIds[
+        AnnotationType.AXIS_ALIGNED_BOUNDING_BOX
+      ];
     };
     const tab = new AnnotationTab(layer);
     tab.element.style.height = "500px";
@@ -598,7 +607,7 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
       };
     };
     try {
-      expect(renderedPoints(otherRenderer)).toEqual(["shared"]);
+      expect(renderedBoxes(otherRenderer)).toEqual(["shared"]);
       layer.annotationQuery.value = "<description";
       await expect
         .poll(() => layer.annotationListOrder?.[1]?.state)
@@ -616,8 +625,8 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
       expect(hoveredRow()).toContain("reject");
 
       layer.annotationQuery.value = "keep <description";
-      await expect.poll(() => renderedPoints(otherRenderer)).toEqual([]);
-      expect(renderedPoints(firstRenderer)).toEqual(["shared"]);
+      await expect.poll(() => renderedBoxes(otherRenderer)).toEqual([]);
+      expect(renderedBoxes(firstRenderer)).toEqual(["shared"]);
       await expect
         .poll(() =>
           Array.from(
@@ -633,10 +642,21 @@ test("annotation list highlighting and viewport filtering scope IDs to their sou
       hover(otherState);
       expect(hoveredRow()).toBeUndefined();
 
-      layer.annotationQuery.value = "";
-      await expect
-        .poll(() => renderedPoints(otherRenderer))
-        .toEqual(["shared"]);
+      layer.annotationQuery.value = "|volume";
+      await expect.poll(() => renderedBoxes(otherRenderer)).toEqual(["shared"]);
+      const volumes = () =>
+        Array.from(
+          tab.element.querySelectorAll(
+            ".neuroglancer-annotation-list-property-value",
+          ),
+          (element) => element.textContent,
+        );
+      await expect.poll(volumes).toEqual(["8.000 m³", "16.00 m³"]);
+
+      layer.annotationQuery.value = "volume>=12 |volume";
+      await expect.poll(volumes).toEqual(["16.00 m³"]);
+      await expect.poll(() => renderedBoxes(firstRenderer)).toEqual([]);
+      expect(renderedBoxes(otherRenderer)).toEqual(["shared"]);
     } finally {
       tab.element.remove();
       tab.dispose();
