@@ -4,9 +4,11 @@ import {
   CodecKind,
   codecChainSupportsWriting,
 } from "#src/datasource/zarr/codec/index.js";
-import { DataType } from "#src/util/data_type.js";
 
-function codecChain(bytesToBytes: string[]): CodecChainSpec {
+function codecChain(
+  bytesToBytes: string[],
+  sourceDataType = "uint8",
+): CodecChainSpec {
   return {
     [CodecKind.arrayToArray]: [],
     [CodecKind.arrayToBytes]: {
@@ -19,7 +21,7 @@ function codecChain(bytesToBytes: string[]): CodecChainSpec {
       kind: CodecKind.bytesToBytes,
       configuration: {},
     })),
-    arrayInfo: [{ dataType: DataType.UINT8, chunkShape: [1] }],
+    arrayInfo: [{ sourceDataType, chunkShape: [1] }],
     layoutInfo: [],
     encodedSize: [],
   };
@@ -39,6 +41,19 @@ describe("codecChainSupportsWriting", () => {
       expect(codecChainSupportsWriting(codecChain(bytesToBytes))).toBe(false);
     },
   );
+
+  it.for(["float16", "bfloat16", "float64"])(
+    "rejects %s, which chunks hold converted",
+    (sourceDataType) => {
+      expect(codecChainSupportsWriting(codecChain([], sourceDataType))).toBe(
+        false,
+      );
+    },
+  );
+
+  it("accepts int64, which chunks hold as its own bits", () => {
+    expect(codecChainSupportsWriting(codecChain([], "int64"))).toBe(true);
+  });
 
   it("rejects an array -> array codec", () => {
     const codecs = codecChain([]);
