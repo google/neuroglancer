@@ -17,21 +17,27 @@
 import { ChunkState } from "#src/chunk_manager/base.js";
 import { ChunkRenderLayerFrontend } from "#src/chunk_manager/frontend.js";
 import type { CoordinateSpace } from "#src/coordinate_transform.js";
-import type { VisibleLayerInfo } from "#src/layer/index.js";
+import type { PickState, VisibleLayerInfo } from "#src/layer/index.js";
 import type { PerspectivePanel } from "#src/perspective_view/panel.js";
 import type {
   PerspectiveViewReadyRenderContext,
   PerspectiveViewRenderContext,
 } from "#src/perspective_view/render_layer.js";
 import { PerspectiveViewRenderLayer } from "#src/perspective_view/render_layer.js";
-import type { RenderLayerTransformOrError } from "#src/render_coordinate_transform.js";
+import {
+  getChunkPositionFromCombinedGlobalLocalPositions,
+  type RenderLayerTransformOrError,
+} from "#src/render_coordinate_transform.js";
 import type { RenderScaleHistogram } from "#src/render_scale_statistics.js";
 import {
   numRenderScaleHistogramBins,
   renderScaleHistogramBinSize,
 } from "#src/render_scale_statistics.js";
 import { SharedWatchableValue } from "#src/shared_watchable_value.js";
-import { getNormalizedChunkLayout } from "#src/sliceview/base.js";
+import {
+  getNormalizedChunkLayout,
+  isWithinClipBounds,
+} from "#src/sliceview/base.js";
 import type { FrontendTransformedSource } from "#src/sliceview/frontend.js";
 import {
   getVolumetricTransformedSources,
@@ -231,6 +237,9 @@ export class VolumeRenderingRenderLayer extends PerspectiveViewRenderLayer {
   private modeOverride: TrackableVolumeRenderingModeValue;
   private vertexIdHelper: VertexIdHelper;
   private dataHistogramSpecifications: HistogramSpecifications;
+  private inverseModelViewProjection: mat4;
+  private tempChunkPosition: Float32Array;
+  private currentTransformedSources: TransformedVolumeSource[] | null = null;
 
   private shaderGetter: ParameterizedContextDependentShaderGetter<
     { emitter: ShaderModule; chunkFormat: ChunkFormat },
@@ -268,7 +277,9 @@ export class VolumeRenderingRenderLayer extends PerspectiveViewRenderLayer {
     super();
     this.gain = options.gain;
     this.multiscaleSource = options.multiscaleSource;
+    this.tempChunkPosition = new Float32Array(options.multiscaleSource.rank);
     this.transform = options.transform;
+    this.inverseModelViewProjection = mat4.create();
     this.channelCoordinateSpace = options.channelCoordinateSpace;
     this.shaderControlState = options.shaderControlState;
     this.localPosition = options.localPosition;
@@ -765,9 +776,10 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
       VolumeRenderingAttachmentState
     >,
   ) {
-    if (!renderContext.emitColor) return;
     const allSources = attachment.state!.sources.value;
-    if (allSources.length === 0) return;
+    this.currentTransformedSources =
+      allSources.length === 0 ? null : allSources[0];
+    if (!renderContext.emitColor || allSources.length === 0) return;
     let curPhysicalSpacing = 0;
     let curOptimalSamples = 0;
     let curHistogramInformation: HistogramInformation = {
@@ -959,9 +971,9 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
           projectionParameters.viewProjectionMat,
           chunkLayout.transform,
         );
+        const { inverseModelViewProjection } = this;
         const clippingPlanes = tempVisibleVolumetricClippingPlanes;
         getFrustumPlanes(clippingPlanes, modelViewProjection);
-        const inverseModelViewProjection = mat4.create();
         mat4.invert(inverseModelViewProjection, modelViewProjection);
         const { near, far, adjustedNear, adjustedFar } =
           getVolumeRenderingNearFarBounds(
@@ -1322,6 +1334,39 @@ gl_Position = uModelViewProjectionMatrix * vec4(position, 1.0);
     if (needPickingPass || needToDrawHistogram) {
       restoreDrawingBuffersAndState(needPickingPass);
     }
+  }
+  // The pick ID carries no voxel value.
+  transformPickedValue(_pickState: PickState) {
+    return null;
+  }
+
+  getValueAt(globalPosition: Float32Array) {
+    const { currentTransformedSources, tempChunkPosition } = this;
+    if (currentTransformedSources === null) return null;
+    for (const {
+      source,
+      chunkTransform,
+      lowerClipBound,
+      upperClipBound,
+    } of currentTransformedSources) {
+      if (
+        !getChunkPositionFromCombinedGlobalLocalPositions(
+          tempChunkPosition,
+          globalPosition,
+          this.localPosition.value,
+          chunkTransform.layerRank,
+          chunkTransform.combinedGlobalLocalToChunkTransform,
+        ) ||
+        !isWithinClipBounds(tempChunkPosition, lowerClipBound, upperClipBound)
+      ) {
+        continue;
+      }
+      const result = source.getValueAt(tempChunkPosition, chunkTransform);
+      if (result != null) {
+        return result;
+      }
+    }
+    return null;
   }
 
   private bindDepthBufferTexture(

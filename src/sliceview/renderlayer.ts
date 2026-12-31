@@ -79,6 +79,8 @@ export interface VisibleSourceInfo<Source extends SliceViewChunkSource> {
   source: Borrowed<Source>;
   refCount: number;
   chunkTransform: ChunkTransformParameters;
+  lowerClipBound: Float32Array;
+  upperClipBound: Float32Array;
 }
 
 export interface SliceViewRenderContext {
@@ -136,16 +138,25 @@ export abstract class SliceViewRenderLayer<
   }
 
   addSource(
-    source: Borrowed<Source>,
-    chunkTransform: ChunkTransformParameters,
+    transformedSource: FrontendTransformedSource<SliceViewRenderLayer, Source>,
   ) {
+    const { source, chunkTransform, lowerClipBound, upperClipBound } =
+      transformedSource;
     const { visibleSources } = this;
     const info = visibleSources.get(source);
     if (info !== undefined) {
       ++info.refCount;
       info.chunkTransform = chunkTransform;
+      info.lowerClipBound = lowerClipBound;
+      info.upperClipBound = upperClipBound;
     } else {
-      visibleSources.set(source, { source, refCount: 1, chunkTransform });
+      visibleSources.set(source, {
+        source,
+        refCount: 1,
+        chunkTransform,
+        lowerClipBound,
+        upperClipBound,
+      });
       this.visibleSourcesList_.length = 0;
     }
   }

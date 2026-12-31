@@ -599,7 +599,7 @@ export class SliceView extends Base {
     );
     for (const scales of transformedSources) {
       for (const tsource of scales) {
-        layer.addSource(tsource.source, tsource.chunkTransform);
+        layer.addSource(tsource);
       }
     }
     return transformedSources;
