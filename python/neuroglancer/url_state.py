@@ -31,8 +31,8 @@ DOUBLE_OR_SINGLE_QUOTE_STRING_PATTERN = (
 )
 
 
-DOUBLE_QUOTE_PATTERN = '^((?:[^"\'\\\\]|(?:\\\\.))*)"'
-SINGLE_QUOTE_PATTERN = "^((?:[^\"'\\\\]|(?:\\\\.))*)'"
+DOUBLE_QUOTE_PATTERN = "^((?:[^\"'\\\\]|(?:\\\\[^']))*)(\"|\\\\')"
+SINGLE_QUOTE_PATTERN = "^((?:[^\"'\\\\]|(?:\\\\.))*)(')"
 
 
 def _convert_string_literal(x, quote_initial, quote_replace, quote_search):
@@ -45,8 +45,12 @@ def _convert_string_literal(x, quote_initial, quote_replace, quote_search):
                 s += inner
                 break
             s += m.group(1)
-            s += "\\"
-            s += quote_replace
+            if m.group(2) == quote_replace:
+                s += "\\"
+                s += quote_replace
+            else:
+                # Matched an escaped `quote_initial`, which no longer needs escaping.
+                s += quote_initial
             inner = inner[m.end() :]
         s += quote_replace
         return s

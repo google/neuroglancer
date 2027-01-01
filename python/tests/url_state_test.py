@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 
+import pytest
 from neuroglancer import url_state
 
 
@@ -48,3 +50,17 @@ def test_url_safe_to_json():
     )
     assert url_state.url_safe_to_json("""['a'_true]""") == """["a",true]"""
     assert url_state.url_safe_to_json("""['a',true]""") == """["a",true]"""
+
+
+@pytest.mark.parametrize("value", ["a'", "a\"'b", "a\\'b", "'", "\\", "a'b'c"])
+def test_url_safe_escaped_single_quote(value):
+    encoded = json.dumps({"key": value})
+    url_safe = url_state.json_to_url_safe(encoded)
+    assert json.loads(url_state.url_safe_to_json(url_safe)) == {"key": value}
+
+
+def test_parse_url_escaped_single_quote():
+    state = url_state.parse_url(
+        r"https://host/#!{'layers':[{'type':'image'_'name':'a\'b'_'source':'zarr://x'}]}"
+    )
+    assert state.layers[0].name == "a'b"
